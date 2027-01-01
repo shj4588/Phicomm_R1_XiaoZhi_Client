@@ -16,6 +16,9 @@ import org.json.JSONObject;
  * <p>原厂这套链本是为「小讯」服务的：双击停唤醒 + 亮闭麦灯、单击灭闭麦灯。小讯被替换后
  * 那段失效（灯还亮、但没真 mute）。这里重新定义成：</p>
  * <ul>
+ *   <li><b>长按</b>（v1.3.383）→ 开关「配网热点」（SoftAP，device 侧自足实现，不依赖 8080 / 网络）：
+ *       开 = 手机连开放热点 R1-XXXX 后访问 http://192.168.43.1:8080 配网；再长按一次关。
+ *       同步点原厂配网灯闪，不播语音。</li>
  *   <li><b>双击</b> → 切换「关闭语音助手（省电模式）」，并同步闭麦/休眠灯（亮 = 语音关）。</li>
  *   <li><b>单击</b> → 闹钟正在响 ⇒ 停止闹钟；否则音乐在播 ⇒ 暂停，音乐暂停/空闲 ⇒ 继续播放。</li>
  * </ul>
@@ -69,6 +72,58 @@ public final class TopKey {
             Log.w(TAG, "onClick failed: " + t);
             notifyPlayer();
         }
+    }
+
+    /** v1.3.383：长按顶部按键 → 开关配网热点（device 侧自足实现，不依赖 player 8080 / WiFi 连接）。
+     *  开 = 开放热点 R1-XXXX（无密码），手机连上后访问 http://192.168.43.1:8080 进我们的 Web 配网；
+     *  只点原厂配网灯闪，不播语音（语音已被屏蔽）。返回 true = 已接管本次长按。 */
+    public static boolean onLongClick(Object keyProxy) {
+        try {
+            android.content.Context ctx = XzBootstrap.app;
+            if (ctx == null) {
+                Object proc = keyProxy == null ? null : getField(keyProxy, "longClickprocessor");
+                ctx = proc == null ? null : (android.content.Context) getField(proc, "mContext");
+            }
+            if (ctx == null) {
+                Log.w(TAG, "长按：拿不到 Context，热点未开");
+                return false;
+            }
+            boolean on = Hotspot.toggle(ctx);
+            Log.i(TAG, "长按：配网热点 " + (on ? "开启 " + Hotspot.ssidNow() : "关闭"));
+            promptNetLight(keyProxy, on);
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "onLongClick 失败: " + t);
+            return false;
+        }
+    }
+
+    /** 反射原厂 PhicommXController 点配网灯闪：开 = openConnectNetStatus，关 = closeConnectNetStatus。
+     *  不调 SpeechManager.playTTS —— 语音早已屏蔽，且无网时也不该出声。 */
+    private static void promptNetLight(Object keyProxy, boolean on) {
+        if (keyProxy == null) {
+            return;
+        }
+        try {
+            Object proc = getField(keyProxy, "longClickprocessor");
+            if (proc == null) {
+                Log.w(TAG, "promptNetLight: 取不到 longClickprocessor");
+                return;
+            }
+            Object xc = getField(proc, "mPhicommXController");
+            if (xc != null) {
+                xc.getClass().getMethod(on ? "openConnectNetStatus" : "closeConnectNetStatus").invoke(xc);
+            }
+            Log.i(TAG, "promptNetLight: on=" + on + " xc=" + (xc != null));
+        } catch (Throwable t) {
+            Log.w(TAG, "promptNetLight failed: " + t);
+        }
+    }
+
+    private static Object getField(Object o, String name) throws Exception {
+        java.lang.reflect.Field f = o.getClass().getDeclaredField(name);
+        f.setAccessible(true);
+        return f.get(o);
     }
 
     /** 改完状态后通知 player 推一次 SSE，让网页实时刷新（不必等 8s 轮询）。

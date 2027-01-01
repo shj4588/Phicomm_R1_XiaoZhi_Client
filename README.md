@@ -1,4 +1,4 @@
-# Phicomm R1 专用小智 —— V2.0.8 发布说明
+# Phicomm R1 专用小智 —— V2.0.9 发布说明
 
 [![license: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-2f6f4e)](LICENSE)
 [![usage: personal / noncommercial](https://img.shields.io/badge/usage-personal%20%2F%20noncommercial-555)](NOTICE.md)
@@ -10,7 +10,7 @@
 本仓库是**源码与构建输入**，不是装机压缩包：
 
 - 构建源码：`04-build-scripts/`（device = 寄生原厂 Pandora，player = 寄生原厂 EchoService）
-- 构建好的安装包：本地构建后放在 `apps/`（`XiaoZhi_Unisound_V2.0.8.apk` / `XiaoZhi_EchoService_V2.0.8.apk`），
+- 构建好的安装包：本地构建后放在 `apps/`（`XiaoZhi_Unisound_V2.0.9.apk` / `XiaoZhi_EchoService_V2.0.9.apk`），
   该目录**不进仓库**（二进制太大），发布时作为 Release 附件上传；校验值见 `apps/md5.txt`
 - 原厂包与逆向资料：`03-stock-rom/`、`02-reverse-smali/`、`05-reverse-docs/`
 - 配套服务端（NAS 媒体库 / 落雪）**不在本仓库**：https://github.com/shj4588/MyXiaoZhi_MediaServer
@@ -19,101 +19,103 @@
 
 | 包 | 产物名 | 包内版本号 | 基线（测试序列） |
 |---|---|---|---|
-| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.8.apk` | `XzBootstrap.VERSION = 2.0.8` | `v1.3.375` |
-| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.8.apk` | `Boot.VER = pl-2.0.8` | `pl-1.6.171` |
+| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.9.apk` | `XzBootstrap.VERSION = 2.0.9` | `v1.3.386` |
+| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.9.apk` | `Boot.VER = pl-2.0.9` | `pl-1.6.220` |
 | so 宿主（Opus 编解码 so，无 root 只能由系统安装器解出） | `XiaoZhi_SoHost_V2.0.1.apk` | 沿用 V2.0.1 | — |
 
 > 升级时**按 md5 判断**，不要只看版本号字符串。
 
 ---
 
-## ★ 相比 V2.0.7 更新了什么
+## ★ 相比 V2.0.8 更新了什么
 
-V2.0.7 的基线是 device `v1.3.370` + player `pl-1.6.167`；
-V2.0.8 的基线是 device `v1.3.375` + player `pl-1.6.171`，配套服务端 `V1.7.71`。
+V2.0.8 的基线是 device `v1.3.375` + player `pl-1.6.171`，配套服务端 `V1.7.71`；
+V2.0.9 的基线是 device `v1.3.386` + player `pl-1.6.220`，配套服务端 `V1.7.76`。
 
-主线是**大曲库（几万首歌 / 几百本有声书）按需拉取**：本地内容不再整表 JSON 载入，
-服务端、Web、设备端、控制台四条路径全部改成服务端过滤 + 分页 / 现拉。
-在此之上补了 OpenList 分享直连、曲库快照自愈、音乐源可编辑行列表，以及长按歌词手动匹配。
+主线是**音箱自己变好用了**：Web 控制台整套皮肤系统（日/夜 + 宽屏 + 自定义配色）、
+WiFi 配网与长按顶部键开配网热点、自定义上报 MAC、电台独立名单（导入 / 导出 / 纯手动）。
+设备端补了唤醒词自定义、m3u8 代理、队列推送字节预算、开机补拉等一串健壮性修复。
 
-### 一、本地内容整表 JSON → 按需分页（服务端 V1.7.70 / 71 + Web）
-
-| # | 变化 |
-|---|---|
-| 1 | Web 首屏改 `/api/lib?light=1`，不再吐整份本地曲目（3 万首原 **4.31 MB → 0**）；真总数走 `counts.local`（`local.count()` 只 walk 数文件，3 万首 126ms） |
-| 2 | 新 `/api/lib/local?q=&page=&size=`：服务端按歌名/歌手/专辑/路径子串匹配后只映射当前页（单页 **7.2 KB**）；Web `LOCD/LOCP` 页缓存 + 骨架行 + `seq` 防迟到应答 |
-| 3 | `/api/abl/books` 显式带 `page` 才切片回 `total/page/size/hasMore`；不带 `page` 仍全量返回，设备 `?q=` 挑书行为一字未改；Web 书单加搜索框与分页条 |
-| 4 | 服务端 V1.7.71 新增 `/index.json?light=1`（只回在线池 + 电台 + 真实 `localCount` + `light:1` + `localPageApi`）和 `/api/lib/local?random=1`（Fisher-Yates 抽 N 首、不洗整表） |
-
-### 二、设备端 light 模式 + Web 本地搜索（device 1.3.371 / 372 + pl-1.6.168）
+### 一、Web 控制台皮肤系统（pl-1.6.172~216 + 服务端 V1.7.76 的 8100 端同套观感）
 
 | # | 变化 |
 |---|---|
-| 1 | `loadIndex` 给音乐源 URL 追加 `?light=1`：只把在线池 + 电台塞进 `tracks`，本地段留空；真实本地数存 `sLocalCount`。**老服务端不认 light ⇒ 整表老行为，零兼容风险** |
-| 2 | 语音点歌 /「随便听」在匹配前现拉 `/api/lib/local?q=` / `?random=1`；`via=localpage` 与 online/rand 共用 append 额度回收；status 加 `indexLight/localCount` |
-| 3 | `searchJson` light 分支本地搜索改走现拉（player 8080 `/api/search` 是纯反代 device 8088），修「Web 曲库搜本地歌搜不到」；收藏 / 按歌手 / findLocal 维持原逻辑 |
-| 4 | player 本地节目书单：`WebSrv /api/abl/books` 透传 page/size、result 回 page/total/hasMore；页面 `ABLB_PAGE/ABL_SIZE=60` + `ablGoto()` + 分页条（`ABL_PAGE` 已被集表占用），缓存只存第 1 页 |
+| 1 | 日 / 夜主题一键切换，选择记 `r1_skin_theme`；日间模式逐条覆盖硬编码深色底，8100 书架封面同步浅色渐变 |
+| 2 | 宽屏模式：≥901px 自动进宽屏（玻璃侧栏 + 顶栏 + 内容卡片区），`⤢ / ⤡` 可手动开关并记忆（`r1_skin_wide`），上限放宽到 1500px；窄屏圆角统一 |
+| 3 | 6 套预设自定义配色（主色 / 辅色 / 背景 / 玻璃 / 文字色 8 段），玻璃与文字统一驱动 `--card` / `--tx` 变量 |
+| 4 | 弹层 / 下拉 option 统一成对实色 `--popbg` / `--popfg`，按当前文字亮度自动配对深浅底，修「白底白字」；全局滚动条统一 4px 细暗条 |
+| 5 | WiFi 下拉只列扫描到的附近网络 + 当前已连接，去掉「已保存」历史配置的歧义 |
 
-### 三、OpenList 分享直连（device 1.3.373）
-
-| # | 变化 |
-|---|---|
-| 1 | 音乐源可直接填 `http://host:port/@s/<id>`（兼容 `/%40s/`、`?pwd=`）：设备端递归 `POST /api/fs/list`（`path=/@s/<id>/<子目录>`）扫描，直链 `<base>/sd/<id>/<逐段 encodeURIComponent>` 支持 Range |
-| 2 | 文件名去前导序号、按 `" - "` 拆歌手/歌名；上限 20000 首 / 400 目录 / 9s；**完全不经服务端**，via 空并入本地段，可与普通 index.json 源逐行共存 |
-| 3 | 真机：单填分享链接 ⇒ 1188 首、零服务端依赖；两源共存 ⇒ 1288 首 + 电台 51；点歌 / 随机 / 中文搜索全通 |
-
-### 四、曲库自愈 + 音乐源 UI + 序号（device 1.3.374 + pl-1.6.169 / 170）
+### 二、WiFi 配网 + 长按顶部键开热点（pl-1.6.207~213 + device 1.3.381~383）
 
 | # | 变化 |
 |---|---|
-| 1 | 根因：`tracks` 历史上一肩挑「内存曲库」+「播放队列」，被收藏导入 / 点播 / 在线节目 / `random_online` 换批 `clear()` 后**没人还原** ⇒ 点过「随便听」后空词搜索只剩几十首、旧缓存点大序号 `play_index` 报「库里只有 N 首」 |
-| 2 | 新增只读副本 `sLibrary`（loadIndex 存 clone）+ `restoreLibraryIfShrunk()`，只在曲库视角入口 `searchJson`/`play_index` 自愈；下标语义不变、播放队列不受影响，status 加 `library` |
-| 3 | 音乐源改成**一份可编辑行列表**：每行 input + 行尾「N 曲 / M 台」+ ×，支持「＋ 添加一行 / 恢复已保存」；编辑中不重建、限高 230px 内部滚动；删掉重复的底部链接列表 |
-| 4 | 本地数量不设限时，空词搜索不洗牌、按顺序列出全部曲目；曲库搜索结果不显示序号（`.n` 留空只对齐，点击仍按 `it.index` 走 `play_index`） |
+| 1 | 8080 设置页新增 WiFi 配网：扫描附近网络、输密码连接（WPA ≥8 位）；当前连接但没扫到时插一项「（当前已连接）」 |
+| 2 | **长按顶部按键约 5 秒 = 开关配网热点**：device 侧 `Hotspot.java` 自足实现（不依赖 8080 / 网络），先关 WiFi 再开**无密码热点 `Phicomm_R1_<MAC尾>`**，配网语音 + 灯闪提示；无 WiFi 环境下也能开热点配网 |
+| 3 | 热点 watchdog：150s 无人连接 / 有客户端后 90s 空闲 / 上限 20min 自动关热点并恢复原 WiFi；手机连热点后直接访问 `http://192.168.43.1:8080` 配网 |
+| 4 | 细节：AOSP 5.1 必须先 `setWifiEnabled(false)` 进 ApStaDisabledState 再 `setWifiApEnabled`；用无密码热点躲开系统 `softap.conf` 密码带引号的 bug；删掉「忘记该网络」（设备只存一个 WiFi，忘了会断网不回连） |
 
-### 五、长按歌词手动匹配（device 1.3.375 + pl-1.6.171）
-
-| # | 变化 |
-|---|---|
-| 1 | 原来自动取词只认「`ridCandidates` 里第一个有词的」⇒ 翻唱 / Live / 伴奏版撞错词、没法挑 |
-| 2 | device 新增 `lyricOf` / `lyricListJson` / `lyricPickJson` / `lyricClearJson`：候选并发取词回**行数 + 开头两行预览**，指定一份落盘 `files/lrc_picks.json`，**人工指定优先自动**；`WebConsole /api/lrc` 按 `cand=1` / `pick=src:rid` / `clear=1` 分派，无参数仍是老自动取词 |
-| 3 | player `WebSrv /api/lrc` 透传上述参数（候选 25s）；长按**歌词框或「歌词」按钮 0.55s** 弹「手动匹配歌词」层：列落雪匹配到的全部候选、可改词搜索歌词、点一份立即换词并永久绑定、可「恢复自动匹配」 |
-| 4 | 词本身仍由落雪 `/api/lyric` 出；长按复用既有 `LP_TIMER/LP_DONE`（移动 >12px 取消、吞掉随后 click），不影响歌词框滚动 |
-
-### 六、服务端配套与有声书链路（V1.7.63~71）
+### 三、自定义上报 MAC（device 1.3.384 + pl-1.6.217）
 
 | # | 变化 |
 |---|---|
-| 1 | 「补」角标只认专辑号（V1.7.69）：`resc` 是身份标记、`rescued` 只是展示字段，`asFull` 出口自愈；`seqFixed` 同口径 |
-| 2 | 探针 `songnum` 只是起点不是天花板（V1.7.68）：`hi=min(L*sz,total)`、`lo>total→404`、超范围页钳到首/末物理页；`probe` 用 `pn=0&rn=1` 行集号校准真实最大集号 |
-| 3 | `ep<=0` 会被全方位丢弃 ⇒ 解析型改动落盘前 + 读盘时 `fillEps` 各兜一次；`epSeq` 顺序号兜底加闸门（集号解析率≥70% + 去重率≥90% 时禁用，避免错位重复） |
-| 4 | 详情加载不整页阻塞：fetch 前按已知 total 铺骨架，只拉当前页（`ABPAGES` + 服务端 `pageMem` 60s）；另含集表三修、点歌快搜、记录按身份折叠、hist 8s 轮询、书名相似度、Web 删设备 |
-| 5 | 生书 15~24s 是落雪 `SEARCH_MAX_MS=15000` 串行预算绕不过，用 `logicPage` 单页直连不落整本缓存 |
+| 1 | 8080「小智服务器」卡片新增「自定义上报 MAC」：开关 + 输入框 + 随机生成（首字节本地管理位 `02`）+ 硬件 MAC 回显 |
+| 2 | 启用后 OTA 的 `Device-Id` 头 / `mac_address` 字段与 WS 握手全部改用自定义 MAC（`OtaClient.deviceId()` 一处收口），保存热生效（清 token 缓存 → 重打 OTA → 重连 WS） |
+| 3 | 注意：换的新 MAC 在小智服务器视为**新设备**，需重新取激活码绑定；关闭开关立即恢复真实硬件 MAC 与原绑定 |
 
-### 七、已知遗留（不影响日常使用）
+### 四、电台独立名单：导入 / 导出 / 纯手动（device 1.3.385 / 386 + pl-1.6.218~220）
+
+| # | 变化 |
+|---|---|
+| 1 | 电台列表 = 设备端自定义名单（`files/radios_local.json`）；**index.json 自带电台不再自动并入**顶掉自定义列表 |
+| 2 | 电台卡片六件事：「导出 JSON / 导入 JSON（按台名合并）/ 清空列表（红色 + 确认弹窗，只清设备端不动服务端）/ 清除筛选（原「清空」消歧义）/ 从媒体库下载列表（**默认不自动下载**）/ 全部导入播放列表（原「全部电台连播」，直播流不会自动切台）」 |
+| 3 | 服务端配套 V1.7.74：8100 Web 电台清单上传 / 下载 / 单条编辑（`GET /api/radios?dl=1` 原始 JSON 带注释字段；`POST` 认 `{radios:[]}`、`mode=merge`、空清单需 `force`） |
+
+### 五、新装设备音乐库默认关（device 1.3.385）
+
+| # | 变化 |
+|---|---|
+| 1 | 新装设备（无 `files/my_music_init` 标记）自定义音乐库开关**默认关**，升级设备保留原设置，8080 可随时改 |
+
+### 六、设备端健壮性（device 1.3.376~380）
+
+| # | 变化 |
+|---|---|
+| 1 | 唤醒词自定义：`files/wake_word.txt` 为真源，反射 `NativeANTEngine.updateWakeupWord` 热更新；空闲断开 1~60s（连续对话子项，`files/idle<N>`） |
+| 2 | m3u8 直播台走 player 本机清单改写代理（标准 TS 透传，仅裸 ADTS 才转 TS） |
+| 3 | 队列推送按 **Parcel UTF-16 字节预算 600000B**（旧 UTF-8 口径在大列表上会异步 `TransactionTooLargeException`） |
+| 4 | 音乐源删除 / 变更立即清库作废 + 过期索引结果丢弃；开机网络未就绪时音乐源 6s/15s/30s 自动补拉 |
+
+### 七、版本秒出 + 服务端配套（V1.7.72~76）
+
+| # | 变化 |
+|---|---|
+| 1 | 8080 页脚版本秒出（pl-1.6.200）：`/api/ver` 零阻塞缓存 + 启动即取 + 8s 轮询 |
+| 2 | 服务端 V1.7.73：8100 Web 试播支持 m3u8（`hlsproxy.js` + 本地 `hls.min.js`，`/hls?u=` 同源清单改写代理，不依赖 CDN） |
+| 3 | 服务端 V1.7.75：`/r/` 在线取链接入「按设备白名单的降档转码」——无损 FLAC 自动转 MP3 128k（缓存键 `online/<src>/<rid>`），转码失败自动退回直发，在线歌不再原样拉 26MB 无损 |
+| 4 | 服务端 V1.7.76：8100 Web 皮肤层（极光玻璃 / 日夜 / 宽屏），与 8080 同套观感 |
+
+### 八、已知遗留（不影响日常使用）
 
 | 项 | 说明 |
 |---|---|
 | 播放列表不持久 | 设备重启 / 重装任何一个包，播放进程一起重启 ⇒ 播放列表清空 |
-| 红标是内存态 | 「没配上」是 player 的会话内判定，重启后全部消失。**重启后不红了 ≠ 修好了** |
-| 自动歌词仍可能配到翻唱 | 现在**长按歌词 → 手动匹配**可列全部候选挑一份并永久绑定；歌名重链接仍是另一套兜底 |
+| 长按热点会短暂断开局域网 | 热点模式下 STA 关闭，局域网 adb / 8080 暂不可用；无人连接 150s 自动关并回连原 WiFi |
+| 电台列表是纯手动 | 想用服务端的电台清单，在 8080 电台卡片点一次「从媒体库下载列表」；「清空列表」只清设备端，不动服务端 |
+| 自动歌词仍可能配到翻唱 | 长按歌词 → 手动匹配可挑一份永久绑定（V2.0.8 引入，继续可用） |
 | 本地库残卷 | 同名书本地只剩几集时会先按本地播，集号超范围才降级到在线 |
-| 书名号套娃 | 本地书 name 自带书名号时，语音回话会出现「《《庆余年》有声小说》」（能播，文案难看） |
-| 随机闹钟只吃在线池 | 断网时随机响铃可能放不出声（指定铃声有缓存，不受影响） |
-| 机身长按 / 三击未接管 | 仍是原厂的 WiFi 配网 / 蓝牙配对（与歌词框长按是两回事） |
-
 ---
 
 ## 构建
 
 ```bash
-cd 04-build-scripts/device   && bash build_rel_V208.sh    # → XiaoZhi_Unisound_V2.0.8.apk
-cd 04-build-scripts/player   && bash build_rel_V208.sh    # → XiaoZhi_EchoService_V2.0.8.apk
+cd 04-build-scripts/device   && bash build_rel_V209.sh    # → XiaoZhi_Unisound_V2.0.9.apk
+cd 04-build-scripts/player   && bash build_rel_V209.sh    # → XiaoZhi_EchoService_V2.0.9.apk
 ```
 
-发布脚本是**生成**出来的（`_gen_rel_v208.py` 读日常脚本改名、并在 javac 前临时把版本串
-改成 `2.0.8` / `pl-2.0.8`，构建完立刻还原）；源码树永远停在测试序列
-（`XzBootstrap.VERSION = 1.3.370`、`Boot.VER = pl-1.6.171`），两条线不会串。
+发布脚本是**生成**出来的（`_gen_rel_v209.py` 读日常脚本改名、并在 javac 前临时把版本串
+改成 `2.0.9` / `pl-2.0.9`，构建完立刻还原）；源码树永远停在测试序列
+（`XzBootstrap.VERSION = 1.3.370`、`Boot.VER = pl-1.6.220`），两条线不会串。
 工具链放 `04-build-scripts/tools/`（或 `R1_TOOLS=<目录>`），详见 `04-build-scripts/环境说明.md`。
 
 ## 安装 / 升级
@@ -124,17 +126,17 @@ cd 04-build-scripts/player   && bash build_rel_V208.sh    # → XiaoZhi_EchoServ
 
 1. 音箱固件必须是 **3448**，与电脑同一网络、已开 adb 网络调试。
 2. 装两个包（覆盖安装，收藏、闹钟、「我的节目」与设置都保留）：
-   `XiaoZhi_Unisound_V2.0.8.apk` → `com.phicomm.speaker.device`；
-   `XiaoZhi_EchoService_V2.0.8.apk` → `com.phicomm.speaker.player`；
+   `XiaoZhi_Unisound_V2.0.9.apk` → `com.phicomm.speaker.device`；
+   `XiaoZhi_EchoService_V2.0.9.apk` → `com.phicomm.speaker.player`；
    首次装还需 `XiaoZhi_SoHost_V2.0.1.apk`（Opus so 只能由系统安装器解出）。
 3. 浏览器打开 `http://<音箱IP>:8080/` → 顶部「激活」卡片取 6 位激活码 → 到小智服务端绑定。
 
 **升级提示**
 
 - 装完 device 包，播放列表会清空（见「已知遗留」），收藏、闹钟、「我的节目」不受影响。
-- 从 V2.0.7 及更早升级，浏览器可能还压着旧页面（旧版给了 10 分钟强缓存）：
+- 从 V2.0.9 及更早升级，浏览器可能还压着旧页面（旧版给了 10 分钟强缓存）：
   等顶部「页面已过时」横幅出现点一下，或手动刷新一次。
-- 本地有声书库要服务端 ≥ v1.2.1（`/api/abl/*`）；V2.0.8 的本地内容按需分页 / 设备端 light 模式建议配
+- 本地有声书库要服务端 ≥ v1.2.1（`/api/abl/*`）；V2.0.9 的本地内容按需分页 / 设备端 light 模式建议配
   MyXiaoZhi_MediaServer ≥ V1.7.71（老服务端不认 light ⇒ 照旧整表载入，功能正常）。
 
 ## 语音控制：MCP 工具全表（37 个）

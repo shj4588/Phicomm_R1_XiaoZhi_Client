@@ -1070,7 +1070,7 @@ chk "$SRCS/WebSrv.java"   '占位地址路由'         'path.equals("/r/fav")'
 chk "$SRCS/WebSrv.java"   '播到才解析'           'private static void favResolveRedirect('
 chk "$SRCS/WebSrv.java"   '302 跳到真地址'       'HTTP/1.0 302 Found'
 # ---- pl-1.6.63：弹窗面板不透明 + 去掉「刷新」+ 灯光控制按钮不再弹提示 ----
-chk "ui/player.html"     '弹窗面板实色'       '.modal{background:#141b27'
+chk "ui/player.html"     '弹窗面板实色'       '.modal{background:var(--popbg)'
 chkNo "ui/player.html"   '收藏无刷新链接'     '<span class="lnk" onclick="loadFav(1)">刷新</span>'
 chk "ui/player.html"     '夜灯开关静默'       'act("night", "v=" + (on ? "on" : "off"), true)'
 chk "ui/player.html"     '氛围灯开关静默'     'act("amb", "v=" + (on === 1 ? "on" : "off"), true)'
@@ -1720,7 +1720,7 @@ chkNo  "ui/player.html"  '不再重复列一遍链接' 'id="srcList"'
 chkUI      '曲库结果不显序号'    '曲库结果不显示序号'
 chk  "ui/player.html"   '序号列留空'        '<div class="n"></div>'
 chkNo "ui/player.html"  '曲库结果不再写序号' 'it.index || (i + 1)'
-chk "plsrc/cn/workbuddy/r1web/Boot.java" '版本 pl-1.6.171' 'VER = "pl-1.6.171"'
+chk "plsrc/cn/workbuddy/r1web/Boot.java" '版本 pl-1.6.220' 'VER = "pl-1.6.220"'
 # ---- pl-1.6.171：长按歌词手动匹配（列全部候选 / 搜索 / 指定 / 恢复自动）----
 chkUI      '弹层标题'          '手动匹配歌词'
 chkUI      '弹层入口'          'function lpLrcOpen()'
@@ -1733,6 +1733,99 @@ chkUI      '长按绑定'          'function lpBindLrc()'
 chk  "ui/player.html"  '初始化长按歌词'    'lpBindLrc();'
 chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" '歌词参数透传' 'list ? 25000 : 12000'
 chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" '候选判据'     '"1".equals(cand)'
+# ---- pl-1.6.172：唤醒词修改 + 空闲断开 1~60s（连续对话子项）----
+chkUI      '唤醒词标题'       '唤醒词'
+chkUI      '唤醒词输入框'     'inWake'
+chkUI      '保存唤醒词'       'function saveWake()'
+chkUI      '恢复默认唤醒词'   'function resetWake()'
+chkUI      '空闲时长输入框'   'inIdleSec'
+chkUI      '保存空闲时长'     'function saveIdleSec()'
+chkUI      '连续对话子项置灰' 'function continuousLock()'
+chk  "ui/player.html" '连续对话联动' 'if (key === "continuous") continuousLock();'
+chk  "ui/player.html" '时长范围'     'min="1" max="60"'
+chk  "ui/player.html" '回显唤醒词'   'a.wakeWord || ""'
+chk  "ui/player.html" '回显空闲秒数' 'a.idleSec ? String(a.idleSec) : ""'
+# ---- pl-1.6.175：m3u8 清单改写代理 ----
+chk  "plsrc/cn/workbuddy/r1web/Boot.java" "版本 pl-1.6.220" 'VER = "pl-1.6.220"'
+# ---- pl-1.6.207：设置页「WiFi 配网」 ----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "WiFi 状态出口"       'public static JSONObject state()'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "WiFi 失败自动回滚"   'rollback -> '
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java"  "WiFi 状态路由"       'path.equals("/api/wifi")'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java"  "WiFi 扫描 op"        '"wifi_scan".equals(op)'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java"  "WiFi 连接 op"        '"wifi_connect".equals(op)'
+chkUI     'pl-1.6.207 WiFi 卡片'            'WiFi 配网'
+chkUI     'pl-1.6.207 WiFi 轮询'            'function wifiBeat()'
+# ---- pl-1.6.208：配网热点（SoftAP）+ hostName 修正 ----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点反射开关"         'setWifiApEnabled'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点 watchdog"        'r1wifi-ap'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点自动关"           'AP_IDLE_MS'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点状态进 /api/wifi" 'apStatus()'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点客户端续期"       'apClient(String ip)'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "配网前先关热点"       'apWant || apEnabledNow()'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "真实主机名"           'getprop net.hostname'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java"  "热点 op"             '"wifi_hotspot".equals(op)'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java"  "热点客户端续期钩"     'Wifi.apClient(sock.getInetAddress()'
+chkUI     'pl-1.6.208 热点卡片行'            'kWifiAp'
+chkUI     'pl-1.6.208 热点说明'              '长按顶部按键约 5 秒开启'
+# ---- pl-1.6.209：热点必须先进 ApStaDisabledState（先关 WiFi）----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "开热点前先关 WiFi"     'WIFI_STATE_DISABLED'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "等 AP 状态起来"       'waitApState'
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "恢复 STA 显式开 WiFi" 'wm.setWifiEnabled(true)'
+# ---- pl-1.6.210：AP 起来后把 wifi_on 写回 1（重启不锁死）----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "AP 后写回 wifi_on"     '把 settings 里的 wifi_on 先写回 1'
+# ---- pl-1.6.211：配网热点改为开放网络（无密码）----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点开放无密码"         'KeyMgmt.NONE'
+chkUI     'pl-1.6.211 开放热点文案'          '开放无密码'
+# ---- pl-1.6.212：去掉「忘记该网络」按钮 + 热点开关返回 on 字段 ----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "热点结果带 on"          'o.put("on", true)'
+# ---- pl-1.6.213：热点归 device 长按，8080 只读系统 AP 状态 ----
+chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "读系统 AP 真实 SSID"    'apConfigSsid(wm)'
+chkUI     'pl-1.6.213 长按引导'              '长按顶部按键约 5 秒开启'
+# ---- pl-1.6.214：WiFi 下拉只列附近扫描网络 + 当前已连接，不显示历史「已保存」----
+chkUI     'pl-1.6.214 不列历史保存'          '只列当前能扫到的网络'
+chkUI     'pl-1.6.214 当前已连接标注'        '（当前已连接）'
+chkNo     "ui/player.html" 'pl-1.6.214 无已保存分组' 'optgroup label="已保存"'
+# ---- pl-1.6.215：下拉/弹层实色配对，防自定义配色白底白字 ----
+chkUI     'pl-1.6.215 option 实色配对'      'select option{background:var(--popbg);color:var(--popfg)}'
+chkUI     'pl-1.6.215 按文字亮度配对'        'function syncPopColors()'
+chkUI     'pl-1.6.215 弹层作用域文字色'      '.modal,.skin-color-pop,#toast{--tx:var(--popfg)'
+chkNo     "ui/player.html" '不再写死白底 option' 'body.light select option{background:#fff'
+# ---- pl-1.6.216：所有滚动容器统一 4px 细暗色滚动条 ----
+chkUI     'pl-1.6.216 全局细滚动条'    '::-webkit-scrollbar{width:4px;height:4px}'
+chkUI     'pl-1.6.216 歌词区细滚动条'  '.lrcbox::-webkit-scrollbar'
+chkUI     'pl-1.6.216 滚动条半透明'    '::-webkit-scrollbar-thumb{background:rgba(255,255,255,.15);border-radius:9px}'
+chkNo     "ui/player.html" 'pl-1.6.216 无6px粗滚动条' '.progbox::-webkit-scrollbar{width:6px'
+# ---- pl-1.6.220：8080 自定义上报 MAC ----
+chkUI     'pl-1.6.220 自定义 MAC 开关'  'swCustomMac'
+chkUI     'pl-1.6.220 MAC 输入框'       'inCustomMac'
+chkUI     'pl-1.6.220 随机生成'         'function cmRandom()'
+chkUI     'pl-1.6.220 保存生效'         'return setKV2({ customMac: m });'
+chkUI     'pl-1.6.220 硬件 MAC 回显'    'actv.realMac'
+# ---- pl-1.6.220：电台 JSON 导入导出 + 手动从媒体库下载列表（默认不自动下载） ----
+chkUI     'pl-1.6.220 从媒体库下载按钮' '从媒体库下载列表'
+chkUI     'pl-1.6.220 导出 JSON'        'function radioExport()'
+chkUI     'pl-1.6.220 导入 JSON'        'function radioFilePick'
+chkUI     'pl-1.6.220 手动下载函数'     'function radioFetch()'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "pl-1.6.220 电台代理接口" 'path.equals("/api/radios/fetch")'
+chkUI     'pl-1.6.220 清空列表按钮'    'function radioClear()'
+chkUI     'pl-1.6.220 清空走确认弹窗'  '清空设备里独立保存的电台列表'
+chkUI     'pl-1.6.220 按钮文案清空列表' '>清空列表<'
+chkNo     "ui/player.html" 'pl-1.6.220 无旧文案「全部电台连播」' '全部电台连播'
+chkNo     "ui/player.html" 'pl-1.6.220 顶部清空已改清除筛选' 'onclick="clearRadio()">清空<'
+
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "master 递归" 's.startsWith("#EXT-X-STREAM-INF")'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "TS 分片透传" 'seg[376] == 0x47'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "m3u8 路由" 'path.equals("/r/m3u8")'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "清单补全" "rewriteM3u8Line"
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "直播裸流路由" 'path.equals("/r/hlslive")'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "分片追新" "streamSegment"
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "TS 路由" 'path.equals("/r/hlsts")'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "ADTS转TS" "adtsToTs"
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "PES 缓冲修正" 'byte[] pes = new byte[14 + raw.length];'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "PMT 无 descriptor" 'put16(es, 3, 0xC000);'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "PES 透传 ADTS" 'byte[] raw = data;'
+chk  "plsrc/cn/workbuddy/r1web/WebSrv.java" "PTS 单调" "sTsNextPts"
+chk  "plsrc/cn/workbuddy/r1web/PCtl.java"   "直播免误判卡住" "noDurStalled"
 if [ "$FAIL" != "0" ]; then echo "静态自检未过，中止"; exit 1; fi
 
 echo "=========== [2/8] javac：stub -> stubout（stub 不进 dex） ==========="
@@ -1880,6 +1973,119 @@ chk "smali_build_$V/com/phicomm/speaker/player/model/MultiExoPlayer.smali" 'Mult
 chk "smali_build_$V/com/phicomm/speaker/player/model/MultiExoPlayer.smali" 'pl-1.6.160 真播打标(Exo)' 'PCtl;->markLive(Ljava/lang/String;)Ljava/lang/String;'
 chk "smali_build_$V/com/phicomm/speaker/player/model/MultiMediaPlayer.smali" 'pl-1.6.160 真播打标(MP)' 'PCtl;->markLive(Ljava/lang/String;)Ljava/lang/String;'
 chkNo "smali_build_$V/com/phicomm/speaker/player/exomedia/AudioPlayer.smali" '旧 exomedia 已删' 'exomedia'
+# ---- pl-1.6.181：音乐源删行即时落盘 + 编辑态醒目提示 ----
+chkUI     'pl-1.6.181 编辑态标记函数'   'function markIdxDirty()'
+chk "ui/player.html"  'pl-1.6.181 未保存提示'   'id="idxDirtyTip"'
+chk "ui/player.html"  'pl-1.6.181 删行自动保存' 'saveIndex();'
+# ---- pl-1.6.182：转码 pill/格式行按真实降档结果显示 ----
+chk "ui/player.html"  'pl-1.6.182 probe 带设备身份' '&dev='
+chkUI     'pl-1.6.182 转码结论含档位' 'var st = { need: need, br: pf.br'
+chk "ui/player.html"  'pl-1.6.182 格式行覆盖 MP3' 'var f = tc ? "MP3" : QFMT;'
+# ---- pl-1.6.183：皮肤层（极光玻璃 + 日夜 + 宽屏 + 双版本号） ----
+chk "ui/player.html"  'pl-1.6.183 极光背景'      'class="aurora"'
+chk "ui/player.html"  'pl-1.6.183 主题按钮'      'id="skinTheme"'
+chk "ui/player.html"  'pl-1.6.183 宽屏按钮'      'id="skinWide"'
+chk "ui/player.html"  'pl-1.6.183 双版本徽标'    'id="skinDevVer"'
+chkUI     'pl-1.6.183 宽屏布局'      'body.wide .wrap'
+chkUI     'pl-1.6.183 日间变量'      'body.light{'
+chk "ui/player.html"  '版本只在徽标显示(不重复)' '$("footVer").textContent = "已运行 "'
+# ---- pl-1.6.184：日间模式关掉极光光斑，修窄视口边缘硬色带 ----
+chkUI     'pl-1.6.184 日间关极光'  'body.light .aurora{display:none}'
+chkUI     'pl-1.6.184 日间关光斑'  'body.light::before,body.light::after{display:none}'
+# ---- pl-1.6.185：对照参考版玻璃侧栏/顶栏，窄屏圆角统一 ----
+chkUI     'pl-1.6.185 日间玻璃'    'body.light .card{border-color:rgba(255,255,255,.78)'
+chkUI     'pl-1.6.185 窄屏圆角'    '.tabbar,body.wide .tabbar{border-radius:18px 18px 0 0}'
+# ---- pl-1.6.186：参考 Solara 播放器（青绿主色/大封面） + 版本号不重复 ----
+chkUI     'pl-1.6.186 Solara 青绿'  'body.dark{--ac:#34d1b6'
+chkUI     'pl-1.6.186 大封面舞台'   'body.wide .cover{width:132px'
+# ---- pl-1.6.187：宽屏参考 Solara 居中玻璃舞台 + 三列 ----
+chkUI     'pl-1.6.187 宽屏玻璃舞台' 'min-height:76vh'
+chkUI     'pl-1.6.187 顶部栏横排'   'body.wide .top{grid-column:1/-1'
+# ---- pl-1.6.188：宽屏播放页左舞台 / 中歌词 / 右队列 + 底部音量横条 ----
+chkUI     'pl-1.6.188 歌词舞台卡片' 'id=\"lrcCard\"'
+chkUI     'pl-1.6.188 歌词状态同步' 'function lrcSync()'
+chkUI     'pl-1.6.188 点标题展开关闭' 'onclick=\"toggleLrc()\"'
+chkUI     'pl-1.6.188 三列栅格' 'body.wide #s-play.on{'
+chkUI     'pl-1.6.188 音量横条' 'body.wide #volCard{grid-column:1/-1'
+# ---- pl-1.6.189：手动关宽屏（大窗口）也圆角统一，不依赖视口宽度 ----
+chkUI     'pl-1.6.189 非宽屏容器去边框' 'body:not(.wide) .wrap{'
+chkUI     'pl-1.6.189 非宽屏顶栏圆角' 'body:not(.wide) .top{'
+chkUI     'pl-1.6.189 非宽屏底栏悬浮圆角' 'body:not(.wide) .tabbar{'
+chkUI     'pl-1.6.189 日间顶栏玻璃' 'body.light:not(.wide) .top{'
+# ---- pl-1.6.190：宽屏信息侧栏 + 其他页面自适应横向分栏 ----
+chkUI     'pl-1.6.190 舞台留侧栏位' 'margin:20px auto 20px 320px'
+chkUI     'pl-1.6.190 顶栏进侧栏' 'position:absolute;left:-256px'
+chkUI     'pl-1.6.190 内容自动分栏' 'repeat(auto-fill,minmax(320px,1fr))'
+chkUI     'pl-1.6.190 页脚归位' 'body.wide .foot{grid-column:1/-1'
+# ---- pl-1.6.191：其他页面多列瀑布流 + 歌词格纯音符空态 ----
+chkUI     'pl-1.6.191 瀑布流多列' 'columns:300px;column-gap:14px'
+chkUI     'pl-1.6.191 卡片不跨列' 'break-inside:avoid'
+chkUI     'pl-1.6.191 歌词纯音符' 'title=\"点击展开或收起歌词\"'
+# ---- pl-1.6.192：宽屏歌词格常驻（没有展开动作，文案不含展开） ----
+chkUI     'pl-1.6.192 宽屏恒展开' 'if (wide) LRCOPEN = true'
+chkUI     'pl-1.6.192 无展开文案' '跟随播放'
+chkUI     'pl-1.6.192 按钮隐藏' 'body.wide #bLrc{display:none}'
+chkUI     'pl-1.6.192 切宽屏同步' 'if (typeof lrcSync ==='
+# ---- pl-1.6.193：信息侧栏贯穿舞台全高 ----
+chkUI     'pl-1.6.193 侧栏全高' 'grid-row:1/4;position:static'
+# ---- pl-1.6.194：侧栏按 8100 格式（品牌头 + 竖排导航） ----
+chkUI     'pl-1.6.194 品牌方块图标' 'body.wide .top .r1::before'
+chkUI     'pl-1.6.194 导航并入侧栏' 'body.wide .tabbar{\n    position:fixed;left:64px'
+chkUI     'pl-1.6.194 导航文字横排' 'body.wide .tabbar div{\n    flex:none;display:flex'
+chkUI     'pl-1.6.194 当前项胶囊' 'body.wide .tabbar div.on{'
+# ---- pl-1.6.195：播放页列宽下限，宽度不够自动降列，不变形 ----
+chkUI     'pl-1.6.195 最窄列宽' 'repeat(auto-fit,minmax(300px,1fr))'
+chkUI     'pl-1.6.195 音量条排最后' 'grid-row:auto;order:9'
+# ---- pl-1.6.196：侧栏与舞台同容器同高，导航移进侧栏（修错位） ----
+chkUI     'pl-1.6.196 侧栏同容器' 'grid-template-columns:210px minmax(0,1fr)'
+chkUI     'pl-1.6.196 侧栏撑满全高' 'grid-column:1;grid-row:1/3'
+chkUI     'pl-1.6.196 导航入栏' 'function syncNavDock()'
+chkUI     'pl-1.6.196 导航静态定位' 'position:static;left:auto;right:auto'
+# ---- pl-1.6.197：对齐 8100 宽屏版式（侧栏 + 顶栏 + 内容区） ----
+chkUI     'pl-1.6.197 去掉舞台边框' 'background:transparent;box-shadow:none'
+chkUI     'pl-1.6.197 横贯顶栏' 'id=\"wideTopbar\"'
+chkUI     'pl-1.6.197 顶栏标题联动' 'function syncWideTop(t)'
+chkUI     'pl-1.6.197 侧栏沉底状态' 'body.wide .top .sub{order:1'
+# ---- pl-1.6.198：日间内联白字覆盖 ----
+chkUI     'pl-1.6.198 日间链接深色' 'color:var(--tx)!important'
+# ---- pl-1.6.199：宽屏队列封顶 + 窄视口不进半吊子宽屏 ----
+chkUI     'pl-1.6.199 队列封顶' 'max-height:min(52vh,520px)'
+chkUI     'pl-1.6.199 卡片限高' 'max-height:min(64vh,640px)'
+chkUI     'pl-1.6.199 视口门槛' 'var wideEnough = window.innerWidth >= 901'
+chkUI     'pl-1.6.199 窄屏提示' '窗口太窄，宽屏需 900px 以上'
+chkUI     'pl-1.6.199 resize 复位' 'function () { applyWide(); }'
+chkUI     'pl-1.6.199 按钮行不裁切' 'repeat(auto-fit,minmax(78px,1fr))'
+chkUI     'pl-1.6.199 音量行栅格' 'body:not(.wide) .volrow{display:grid'
+# ---- pl-1.6.200：版本号秒出（页面直出 + /api/ver + load 即时校正） ----
+chkUI     'pl-1.6.200 轻量版本口' '/api/ver'
+chkUI     'pl-1.6.200 版本即时校正' 'if (window.refreshDevVer) window.refreshDevVer()'
+chkUI     'pl-1.6.200 轮询缩短到8s' 'setInterval(refreshDevVer, 8000)'
+# ---- pl-1.6.201：失效红字换行 + MAC/Client ID 归位 + 自定义配色 ----
+chkUI     'pl-1.6.201 失效红字换行' '.idxrow .idx-err'
+chkUI     'pl-1.6.201 小智服务器' '>小智服务器<'
+chkUI     'pl-1.6.201 MAC 标签' '<span>MAC</span>'
+chkUI     'pl-1.6.201 配色按钮' 'skinColorPop'
+chkUI     'pl-1.6.201 预设色板' 'scpPresets'
+# ---- pl-1.6.202：侧栏顺序统一 ----
+chkUI     'pl-1.6.202 侧栏顺序统一' 'body.wide .top .tabbar{order:4'
+# ---- pl-1.6.203：日间玻璃描边对齐 8100 ----
+chkUI     'pl-1.6.203 日间白边' 'border-color:rgba(255,255,255,.78)!important'
+chkUI     'pl-1.6.203 内高光' '0 0 1px 1px rgba(255,255,255,.75) inset!important'
+chkUI     'pl-1.6.203 青绿渐变底' '#e3f0eb 0%,#d3e6df 45%,#bcd6cf 100%'
+chkUI     'pl-1.6.203 去掉wrap大底色' 'body.light.wide .wrap,body.dark.wide .wrap{'
+# ---- pl-1.6.206：配色含背景/玻璃色 + 弹层不透明 ----
+chkUI     'pl-1.6.206 弹层实色' 'background:var(--popbg);border:1px solid rgba(255,255,255,.16)'
+chkUI     'pl-1.6.206 背景色取色' 'scpBg'
+chkUI     'pl-1.6.206 玻璃色取色' 'scpGl'
+chkUI     'pl-1.6.206 背景玻璃重刷' 'function reapplySkinColor()'
+chkUI     'pl-1.6.206 日夜联动' "if (typeof reapplySkinColor === 'function') reapplySkinColor()"
+# ---- pl-1.6.206：文字色统一驱动三级文字 ----
+chkUI     'pl-1.6.206 文字色取色' 'scpTx'
+chkUI     'pl-1.6.206 三级文字统一' "bd.style.setProperty('--tx2', tx2)"
+chkUI     'pl-1.6.206 弹层值同步' 'function syncColorPickers()'
+chkUI     'pl-1.6.206 宽屏弹层挂 body' 'function syncColorDock()'
+chkUI     'pl-1.6.206 宽屏弹层定位' 'function positionColorPop()'
+
 if [ "$FAIL" != "0" ]; then echo "exo 自检未过，中止"; exit 1; fi
 echo "  合并后 smali：$(find smali_build_$V -name '*.smali' | wc -l)"
 

@@ -79,6 +79,20 @@
     .registers 3
 
     .prologue
+    # v1.3.382：顶部按键长按 → cn.workbuddy.r1client.TopKey.onLongClick(keyProxy)
+    #   （开关配网热点；传 keyProxy 让 Java 侧反射补回原厂「开始网络配置」语音 + 配网灯闪；
+    #    返回 true = 已接管，false = player 8080 不可达 → 回落原厂长按配网）
+    iget-object v0, p0, Lcom/phicomm/speaker/device/custom/keyevent/PhicommKeyEventController;->keyProxy:Lcom/phicomm/speaker/device/custom/keyevent/processor/PhicommKeyProxy;
+
+    invoke-static {v0}, Lcn/workbuddy/r1client/TopKey;->onLongClick(Ljava/lang/Object;)Z
+
+    move-result v0
+
+    if-eqz v0, :cond_orig
+
+    return-void
+
+    :cond_orig
     .line 39
     sget-object v0, Lcom/phicomm/speaker/device/custom/keyevent/PhicommKeyEventController;->TAG:Ljava/lang/String;
 

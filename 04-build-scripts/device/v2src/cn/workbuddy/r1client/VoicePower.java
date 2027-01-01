@@ -58,6 +58,11 @@ public final class VoicePower {
 
     // ---------------- smali 钩子 ----------------
 
+    /** v1.3.376：把捕获到的原厂 ANTEngine 借给 Web 控制台改唤醒词（反射调用，编译期不依赖原厂类） */
+    public static Object engine() {
+        return sEngine;
+    }
+
     /** smali：SpeechManager.&lt;init&gt; 里拿到原厂引擎实例。 */
     public static void noteEngine(Object engine) {
         if (engine == null) {

@@ -38,13 +38,13 @@ public final class XzBootstrap {
      *     release 一定是某个测试版「验收通过」后的快照，改动内容写在发布目录 readme。
      * ⇒ 看到 1.3.x = 试验中；看到 2.0.x = 正式发布。别把两者混着递增。
      */
-    public static final String VERSION = "1.3.375";    // ★ v1.3.375：歌词手动匹配 —— 长按列落雪全部候选/搜索/指定一份永久绑定
+    public static final String VERSION = "1.3.386";    // ★ v1.3.386：电台列表=自定义独立名单，index 自带电台不再自动并入
 
     private static final AtomicBoolean booted = new AtomicBoolean(false);
     private static final AtomicBoolean ttsAttemptDone = new AtomicBoolean(true);
     private static final long AUDIO_WATCHDOG_MS = 8000;
 
-    private static Context app;
+    static Context app;
     private static OpusCodec opus;
     private static WakeupBridge wakeup;
     private static TtsPlayer player;
@@ -77,6 +77,7 @@ public final class XzBootstrap {
         }
         try {
             app = ctx.getApplicationContext();
+            Hotspot.attach(app);
         } catch (Throwable t) {
             Log.e(TAG, "app context failed", t);
             return;
@@ -263,8 +264,40 @@ public final class XzBootstrap {
         }
     }
 
+    /** v1.3.385：新装设备「自定义音乐库」默认关；老设备升级保持原状。
+        锚点：files/my_music_init（初始化完成）+ shared_prefs/r1client.xml（我们的客户端曾运行过）。
+        必须在 ota.getClientId() 创建 sp 之前调用，否则新装也会误判成老设备。 */
+    private static void initMyMusicDefault(Context c) {
+        try {
+            java.io.File fd = c.getFilesDir();
+            java.io.File init = new java.io.File(fd, "my_music_init");
+            if (init.exists()) {
+                PlayerBridge.setMyMusic(!new java.io.File(fd, "my_music_off").exists());
+                return;
+            }
+            java.io.File sp = new java.io.File(c.getApplicationInfo().dataDir,
+                    "shared_prefs/" + OtaClient.PREF + ".xml");
+            boolean fresh = !sp.exists()
+                    && !new java.io.File(fd, "my_music_off").exists()
+                    && !new java.io.File(fd, "r1client.log").exists();
+            java.io.FileOutputStream os = new java.io.FileOutputStream(init);
+            try { os.write("1".getBytes("UTF-8")); } finally { os.close(); }
+            if (fresh) {
+                java.io.FileOutputStream off = new java.io.FileOutputStream(
+                        new java.io.File(fd, "my_music_off"));
+                try { off.write("1".getBytes("UTF-8")); } finally { off.close(); }
+            }
+            PlayerBridge.setMyMusic(!fresh);
+            Log.i(TAG, "myMusic default init: fresh=" + fresh + " -> " + PlayerBridge.isMyMusic());
+        } catch (Throwable t) {
+            Log.w(TAG, "initMyMusicDefault: " + t);
+            PlayerBridge.setMyMusic(!new java.io.File(c.getFilesDir(), "my_music_off").exists());
+        }
+    }
+
     private static void buildPipeline() {
         SessionLog.init(app);
+        initMyMusicDefault(app);   // v1.3.385：必须在 ota.getClientId() 创建 sp 之前判定「新装」
 
         // ---- 0) 自持 so：从自身 base.apk 前置盲区抠出 libr1opus.so -> files/ ----
         // 这样即使卸载 cn.workbuddy.r1client，OpusCodec 也能从
@@ -438,9 +471,8 @@ public final class XzBootstrap {
             // v1.3.363：子项「媒体为本人让路」—— 唤醒那一刻就暂停媒体（默认关）。
             // Web 勾选 / touch files/pause_on_wakeup 打开；受上面大项门禁（大项关则无效）。
             MusicResume.setSelfPause(new File(app.getFilesDir(), "pause_on_wakeup").exists());
-            // v1.3.139：自定义音乐库（默认开）。touch files/my_music_off 关掉 ⇒
-            // MCP 上报空工具表，播放音乐/电台交回小智服务器自带的那套。
-            PlayerBridge.setMyMusic(!new File(app.getFilesDir(), "my_music_off").exists());
+            // v1.3.385：自定义音乐库已在 buildPipeline 开头按「新装/老设备」初始化完毕，
+            // 这里不再覆盖（新装默认关，老设备升级保持原有开/关）。
             // v1.3.147：指示灯联动（原厂灯控反射装载）。touch files/lights_off 关掉。
             R1Lights.init(app);
             String cfg = "xz audio cfg: aec=" + AudioCapture.aecEnabled
@@ -682,6 +714,7 @@ public final class XzBootstrap {
             SessionLog.i("web: server switch -> ota=" + otaUrl()
                     + " ws_override=" + (wso == null ? "none" : wso));
             if (ota != null) {
+                if (ws != null) ws.setDeviceId(ota.getDeviceId());
                 ota.fetch();
             }
             // v1.3.258：手动服务器 Token 优先于 OTA 返回的，设好再重连
@@ -694,6 +727,28 @@ public final class XzBootstrap {
             return sb.toString();
         } catch (Throwable t) {
             return "ERR 服务器切换失败: " + t;
+        }
+    }
+
+    /**
+     * v1.3.384：自定义 MAC 热生效 —— 身份变了必须重打 OTA（旧 token/ws 是绑旧
+     * Device-Id 的），并同步刷新 WS 握手头里的 Device-Id，否则会出现「OTA 用新
+     * MAC、WS 仍报旧 MAC」的身份分裂。
+     */
+    public static String applyCustomMac() {
+        try {
+            String mac = (ota == null) ? OtaClient.customMac(app) : ota.getDeviceId();
+            android.content.SharedPreferences sp = app.getSharedPreferences(
+                    OtaClient.PREF, android.content.Context.MODE_PRIVATE);
+            sp.edit().remove("token").remove("ws_url").remove("ota_url")
+                    .remove(OtaClient.KEY_ACTIVATION).apply();
+            if (ws != null) ws.setDeviceId(mac);
+            SessionLog.i("web: custom mac -> " + mac + " (OTA + WS Device-Id 同步刷新)");
+            if (ota != null) ota.fetch();
+            restartWs();
+            return "OK 上报 MAC 已改为 " + mac + "（已重新 OTA / 重连，如提示激活请到 xiaozhi.me 绑定）";
+        } catch (Throwable t) {
+            return "ERR 自定义 MAC 生效失败: " + t;
         }
     }
 

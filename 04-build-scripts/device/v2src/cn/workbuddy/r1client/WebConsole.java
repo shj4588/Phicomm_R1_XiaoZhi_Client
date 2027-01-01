@@ -544,6 +544,52 @@ public final class WebConsole {
             write(out, "200 OK", "application/json; charset=utf-8", b);
             return;
         }
+        /* v1.3.385：独立电台 JSON（不连音乐库也能单独用；默认不自动从媒体库下载）。
+              GET  /api/radios            {ok, radios:[全部], local:[独立名单]}
+              GET  /api/radios/export     下载当前全部电台 JSON 附件
+              POST /api/radios/import     json=<urlencoded JSON 数组>；?merge=1 合并（供手动从媒体库下载）
+              POST /api/radios/clear      清空独立电台名单（不影响音乐源电台） */
+        if (path.equals("/api/radios") || path.equals("/api/radios/export")
+                || path.equals("/api/radios/import") || path.equals("/api/radios/clear")) {
+            try {
+                if (path.equals("/api/radios")) {
+                    JSONObject r = new JSONObject();
+                    r.put("ok", true);
+                    r.put("radios", new JSONArray(PlayerBridge.exportRadiosJson()));
+                    r.put("local", PlayerBridge.localRadiosJson());
+                    write(out, "200 OK", "application/json; charset=utf-8",
+                            r.toString().getBytes("UTF-8"));
+                    return;
+                }
+                if (path.equals("/api/radios/export")) {
+                    String fn = "r1_radios_" + new java.text.SimpleDateFormat("yyyyMMdd")
+                            .format(new java.util.Date()) + ".json";
+                    writeExtra(out, "200 OK", "application/json; charset=utf-8",
+                            PlayerBridge.exportRadiosJson().getBytes("UTF-8"),
+                            "Content-Disposition: attachment; filename=\"" + fn + "\"\r\n");
+                    return;
+                }
+                if (path.equals("/api/radios/clear")) {
+                    int n = PlayerBridge.clearLocalRadios();
+                    write(out, "200 OK", "application/json; charset=utf-8",
+                            new JSONObject().put("ok", true).put("cleared", n)
+                                    .toString().getBytes("UTF-8"));
+                    return;
+                }
+                int n = PlayerBridge.importLocalRadios(q.get("json"), "1".equals(q.get("merge")));
+                write(out, "200 OK", "application/json; charset=utf-8",
+                        new JSONObject().put("ok", true).put("n", n)
+                                .put("msg", "已导入 " + n + " 个电台")
+                                .toString().getBytes("UTF-8"));
+            } catch (Throwable t) {
+                JSONObject e = new JSONObject();
+                e.put("ok", false);
+                e.put("msg", String.valueOf(t.getMessage() == null ? t : t.getMessage()));
+                write(out, "200 OK", "application/json; charset=utf-8",
+                        e.toString().getBytes("UTF-8"));
+            }
+            return;
+        }
         /* v1.3.200：收藏列表（主本就在 device 的 files/r1_fav.json）。
            player 的 :8080 控制台反代这个接口做只读缓存；页面直接读它拉列表。 */
         if (path.equals("/api/fav")) {
@@ -750,7 +796,15 @@ public final class WebConsole {
             String show = (dbg != null && dbg.length() > 0) ? dbg : code;
             act.put("code", show == null ? "" : show);
             act.put("bound", (show == null || show.length() == 0));
-            act.put("deviceId", sp.getString("device_id", "?"));
+            // v1.3.384：deviceId = **实际生效上报 MAC**（自定义优先），realMac 保留硬件身份
+            String custom = OtaClient.customMac(app);
+            String real = sp.getString("device_id", "");
+            if (real == null || real.length() == 0) real = OtaClient.hardwareMac();
+            String eff = (custom != null) ? custom : real;
+            act.put("deviceId", eff == null ? "?" : eff);
+            act.put("customMac", custom == null ? "" : custom);
+            act.put("realMac", real == null ? "" : real);
+            act.put("effectiveMac", eff == null ? "" : eff);
             act.put("clientId", sp.getString("client_id", "?"));
             act.put("otaUrl", sp.getString("ota_url", ""));
             act.put("token", token == null ? "" : (token.length() > 12
@@ -767,6 +821,9 @@ public final class WebConsole {
             a.put("log", SessionLog.isEnabled());    // v1.3.109：会话日志开关
             a.put("sound", !flagExists("sound_off"));
             a.put("autoDisconnect", flagExists("auto_disconnect"));
+            // v1.3.376：空闲断开自定义秒数（0=未自定义，1..60）+ 自定义唤醒词（空=默认词表）
+            a.put("idleSec", (int) (SessionController.filesIdleMs(app) / 1000L));
+            a.put("wakeWord", wakeWordGet());
             a.put("continuous", !flagExists("continuous_off")); // v1.3.362：连续对话（默认开）
             a.put("musicPause", MusicResume.isTtsPause());   // v1.3.132：TTS 与音乐互斥
             a.put("pauseSelf", MusicResume.isSelfPause());   // v1.3.363：子项 媒体为本人让路
@@ -825,9 +882,96 @@ public final class WebConsole {
 
     // ---------------- 设置 ----------------
 
+    // ============ v1.3.376：原厂四麦 USC 唤醒词（不走 sherpa，USC_KWS_ONLY=true）============
+    /** 出厂默认唤醒词：getMainWakeupWord 里硬编码的值（前置 dex 的 smali 已改成优先读 wake_word.txt） */
+    private static final String WAKE_WORD_FACTORY = "小智小智";
+
+    /** v1.3.376：唤醒词唯一真源 = files/wake_word.txt（与 smali getMainWakeupWord 同一份）。
+     *  先读文件，读不到再回落原厂 getWakeupWord(Context)，最后给出厂默认。 */
+    private static String wakeWordGet() {
+        String f = readFlag("wake_word.txt");
+        if (f != null && f.length() > 0) {
+            return f;
+        }
+        try {
+            Class<?> u = Class.forName("com.unisound.vui.util.UserPerferenceUtil");
+            Object r = u.getMethod("getWakeupWord", Context.class).invoke(null, app);
+            if (r instanceof java.util.List) {
+                StringBuilder sb = new StringBuilder();
+                java.util.Iterator<?> it = ((java.util.List<?>) r).iterator();
+                while (it.hasNext()) {
+                    Object o = it.next();
+                    if (o == null) {
+                        continue;
+                    }
+                    if (sb.length() > 0) {
+                        sb.append('、');
+                    }
+                    sb.append(o);
+                }
+                return sb.toString();
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "wakeWordGet: " + t);
+        }
+        return WAKE_WORD_FACTORY;
+    }
+
+    /** 写原厂唤醒词：files/wake_word.txt（唯一真源，重启后由 smali getMainWakeupWord 读回）
+     *  + unicar_user_settings SP（兼容原厂自读）+ ANTEngine 立即热更新。
+     *  原厂 CustomApiManager.processChangeWakeupWord 就是后面这套顺序，缺一不可：
+     *  只改 SP 会被 getMainWakeupWord 的硬编码盖掉，只调引擎重启后又丢。 */
+    private static String wakeWordSet(String raw) {
+        String w = raw == null ? "" : raw.trim();
+        boolean reset = w.length() == 0;
+        if (reset) {
+            w = WAKE_WORD_FACTORY;
+        }
+        if (w.length() < 4 || w.length() > 6) {
+            return "ERR 原厂唤醒词需 4~6 个汉字（如「小智小智」）";
+        }
+        for (int i = 0; i < w.length(); i++) {
+            char c = w.charAt(i);
+            if (c < 0x4e00 || c > 0x9fff) {
+                return "ERR 唤醒词只支持汉字";
+            }
+        }
+        java.util.List<String> list = new java.util.ArrayList<String>();
+        list.add(w);
+        // 唯一真源：恢复默认 = 删文件，让 smali 回落出厂硬编码；非空 = 写一行纯文本。
+        writeOrDelete("wake_word.txt", reset ? "" : w);
+        boolean saved = false;
+        try {
+            Class<?> u = Class.forName("com.unisound.vui.util.UserPerferenceUtil");
+            u.getMethod("setWakeupWord", Context.class, java.util.List.class).invoke(null, app, list);
+            saved = true;
+        } catch (Throwable t) {
+            Log.w(TAG, "UserPerferenceUtil.setWakeupWord: " + t);
+        }
+        if (!saved) {
+            return "ERR 原厂唤醒词持久化失败";
+        }
+        boolean live = false;
+        try {
+            Object eng = VoicePower.engine();
+            if (eng != null) {
+                try { eng.getClass().getMethod("cancelTTS").invoke(eng); } catch (Throwable ignored) {}
+                try { eng.getClass().getMethod("cancelASR").invoke(eng); } catch (Throwable ignored) {}
+                try { eng.getClass().getMethod("stopWakeup").invoke(eng); } catch (Throwable ignored) {}
+                eng.getClass().getMethod("updateWakeupWord", java.util.List.class).invoke(eng, list);
+                live = true;
+            }
+        } catch (Throwable t) {
+            Log.w(TAG, "ANTEngine.updateWakeupWord: " + t);
+        }
+        return (reset ? "OK 已恢复出厂唤醒词" : "OK 唤醒词已设为")
+                + "「" + w + "」并" + (live ? "即时生效" : "保存，下次启动生效");
+    }
+
     private static JSONObject applySet(Map<String, String> q) {
         JSONObject r = new JSONObject();
         StringBuilder msg = new StringBuilder();
+        boolean hasErr = false;
         try {
             String mi = q.get("musicIndex");
             if (mi != null) {
@@ -943,6 +1087,38 @@ public final class WebConsole {
                 setFlag("auto_disconnect", on);
                 msg.append("autoDisconnect=").append(ad).append("(下轮会话生效) ");
             }
+            // v1.3.376：自定义空闲断开秒数（1..60，留空恢复默认），优先级高于 auto_disconnect 开关
+            String is = q.get("idleSec");
+            if (is != null) {
+                String v = is.trim();
+                if (v.length() == 0) {
+                    SessionController.clearIdleFiles(app);
+                    msg.append("idleSec=默认(60s/90s) ");
+                } else {
+                    int sec;
+                    try {
+                        sec = Integer.parseInt(v);
+                    } catch (Throwable e) {
+                        sec = -1;
+                    }
+                    if (sec < 1 || sec > 60) {
+                        hasErr = true;
+                        msg.append("ERR idleSec 需在 1~60 秒之间 ");
+                    } else {
+                        SessionController.setIdleSec(app, sec);
+                        msg.append("idleSec=").append(sec).append("s(下轮会话生效) ");
+                    }
+                }
+            }
+            // v1.3.376：原厂四麦唤醒词（UserPerferenceUtil 持久化 + ANTEngine 即时热更新）
+            String ww = q.get("wakeWord");
+            if (ww != null) {
+                String wr = wakeWordSet(ww);
+                if (wr.startsWith("ERR")) {
+                    hasErr = true;
+                }
+                msg.append(wr).append(" ");
+            }
             // v1.3.362：连续对话开关。开 = 说完继续聆听（默认，= 以前的行为）；
             // 关 = 单轮模式，说完直接挂断下线，下次说话要重新喊唤醒词。
             // 旗标取反存（continuous_off 存在 = 关），缺文件即开 —— 老设备升级后
@@ -979,6 +1155,7 @@ public final class WebConsole {
             if (mm != null) {
                 boolean on = "on".equals(mm);
                 setFlag("my_music_off", !on);
+                writeFile(flag("my_music_init"), "1");   // v1.3.385：用户显式选过，固化初始化标记
                 PlayerBridge.setMyMusic(on);
                 // v1.3.141：服务器只在握手时问一次 tools/list，连接是复用的 ⇒
                 // 光改开关，当前这条连接手里仍是旧表（体感「要重启才生效」）。
@@ -1019,7 +1196,17 @@ public final class WebConsole {
                 writeOrDelete("server_token", stk);
                 msg.append(XzBootstrap.applyServerFlags()).append(" ");
             }
-            r.put("ok", true);
+            // v1.3.384：自定义上报 MAC（留空 = 关闭，恢复真实硬件 MAC）
+            String cm = q.get("customMac");
+            if (cm != null) {
+                if (OtaClient.setCustomMac(app, cm)) {
+                    msg.append(XzBootstrap.applyCustomMac()).append(" ");
+                } else {
+                    hasErr = true;
+                    msg.append("ERR customMac 需为 12 位十六进制（如 aa:bb:cc:dd:ee:ff） ");
+                }
+            }
+            r.put("ok", !hasErr);
         } catch (Throwable t) {
             try {
                 r.put("ok", false);

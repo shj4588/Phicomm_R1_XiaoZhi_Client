@@ -1006,7 +1006,18 @@ public final class PCtl {
         if (du > 0 || ps > 0) {
             return (sSameSince > 0 && now - sSameSince >= STALL_FROZEN) ? "stalled" : "playing";
         }
-        return (sNoDurSince > 0 && now - sNoDurSince >= STALL_NODUR) ? "stalled" : "loading";
+        return (noDurStalled(now) ? "stalled" : "loading");
+    }
+
+    /** 直播 / 电台代理是裸流，引擎永远给不出 total_time，不能按「12s 无时长」判卡。 */
+    private static boolean noDurStalled(long now) {
+        if (isRadio()) { return false; }
+        try {
+            PlaySong sg = song();
+            String u = (sg == null) ? "" : nz(sg.getUrl());
+            if (u.contains("/r/m3u8?u=")) { return false; }
+        } catch (Throwable ignore) { }
+        return sNoDurSince > 0 && now - sNoDurSince >= STALL_NODUR;
     }
 
     /** 已卡住多少毫秒（0 = 没卡）。 */
@@ -1014,7 +1025,7 @@ public final class PCtl {
         if (sUserPaused) return 0;     // pl-1.6.27：主动暂停不是「卡住」
         if (!isPlaying()) return 0;
         long now = System.currentTimeMillis();
-        long a = (sNoDurSince > 0 && now - sNoDurSince >= STALL_NODUR) ? (now - sNoDurSince) : 0;
+        long a = noDurStalled(now) ? (now - sNoDurSince) : 0;
         long b = (sSameSince > 0 && now - sSameSince >= STALL_FROZEN) ? (now - sSameSince) : 0;
         return Math.max(a, b);
     }

@@ -100,10 +100,14 @@ public final class PlayerBridge {
     private static final int MAX_PLAYLIST_CAP = 5000;
 
     /**
-     * v1.3.241：单次 push 给 player 的 JSON **字节预算**（不是条数）。
-     * Binder 事务缓冲 1MB，留 30% 余量给 Parcel 头/其它字段。超过就按比例缩条数。
+     * v1.3.378：单次 push 给 player 的 JSON **Parcel 字节预算**（不是条数）。
+     * {@code ParcelableUtil.obtain(String)} 以 UTF-16LE 写字符串（每 char 2 字节），
+     * 再经 MessageDispatchManager 异步 Binder transact（事务缓冲 1MB 且进程内共享）。
+     * 旧版按 UTF-8 算 700000B 会放进 ~64 万字符 ⇒ Parcel ~1.29MB ⇒
+     * {@code TransactionTooLargeException} 在异步线程抛出、调用方却以为推送成功，
+     * 于是曲库点歌永远切不掉正在播的广播。现按 UTF-16 字节算，留足余量。
      */
-    private static final int BINDER_BUDGET = 700000;
+    private static final int BINDER_BUDGET = 600000;
 
     /**
      * 当前生效的歌单上限：默认 MAX_PLAYLIST_CAP（=全库），可用 files/playlist_max
@@ -264,10 +268,16 @@ public final class PlayerBridge {
     private static final int LEGACY_URL_CONC = 2;
     /** 每条：{name, url}（电台本来就是绝对地址，天然支持公网源） */
     private static final List<String[]> radios = new ArrayList<String[]>();
+    /** v1.3.385：独立电台 JSON（files/radios_local.json）—— 不连音乐库也能单独用。
+        导入后与音乐源电台合并，按 name 去重；音乐源重载/清空都不会冲掉这批台。 */
+    private static final List<String[]> localRadios = new ArrayList<String[]>();
+    private static final String LOCAL_RADIOS_FILE = "radios_local.json";
     /** v1.3.102：每个源的加载结果，每条 {url, tracks数, radios数, 错误信息} */
     private static final List<String[]> srcStats = new ArrayList<String[]>();
     private static volatile boolean idxLoaded;
     private static String idxErr = "";
+    /** v1.3.380：索引代次 —— 改源/手动重载时自增，作废开机自动重试线程 */
+    private static volatile int idxGen = 0;
 
     private PlayerBridge() {
     }
@@ -1207,7 +1217,7 @@ public final class PlayerBridge {
                     continue;
                 }
                 String[] r = radios.get(i);
-                arr.put(song("100_radio_" + i, r[0], r[1], "电台"));
+                arr.put(song("100_radio_" + i, r[0], hlsWrap(r[1]), "电台"));
             }
             JSONObject root = new JSONObject();
             root.put("index", startIndex);
@@ -1337,11 +1347,12 @@ public final class PlayerBridge {
         for (int attempt = 0; attempt < 10; attempt++) {
             String json = radio ? buildRadioJson(idxs, lim, startIndex)
                     : buildJson(idxs, lim, startIndex);
-            /* ★ v1.3.241：条数上限取消后，真正的天花板是**这一次 Binder 事务**（1MB）。
-               必须按 UTF-8 **字节**算（中文一个字 3 字节，json.length() 会低估 3 倍），
+            /* ★ v1.3.378：条数上限取消后，真正的天花板是**这一次 Binder 事务**（1MB 共享）。
+               Parcel.writeString 存 UTF-16LE ⇒ 实际字节 = 2 * (char 数 + 1)，
+               按 UTF-8 算会严重低估（中文 3B vs UTF-16 2B，ASCII 1B vs 2B），
                超预算就按比例缩条数 —— 缩小是单调收敛的，一轮就够。
                缩了会在文案里明说「本次加载前 N 首」，不再像 v1.3.232 那样静默砍半丢歌。 */
-            int blen = utf8Len(json);
+            int blen = 2 * (json.length() + 1);
             if (blen > BINDER_BUDGET && lim > 1) {
                 long est = (long) lim * (long) BINDER_BUDGET / (long) blen;
                 int cut = (int) (est < 1 ? 1 : (est >= lim ? lim - 1 : est));
@@ -1897,6 +1908,7 @@ public final class PlayerBridge {
     /** 在 XzBootstrap 装配完成后调用；失败不影响小智主链路。 */
     public static synchronized boolean init(Context ctx) {
         app = (ctx == null) ? null : ctx.getApplicationContext();
+        loadLocalRadios();   // v1.3.385：独立电台名单读盘（不依赖音乐库）
         try {
             File f = new File(app.getFilesDir(), "music_index");
             if (f.exists()) {
@@ -1937,6 +1949,9 @@ public final class PlayerBridge {
                 // 内存态全丢，以前只能答「播放列表为空」。
                 restorePlayState();
                 loadIndex();
+                // ★ v1.3.380：开机瞬间网络常未就绪（ENETUNREACH），首轮索引失败后
+                //   自动延迟重拉，不必每次重启都手动点「仅重载」。
+                if (idxErr.length() > 0) scheduleBootIndexRetry();
                 // 预热原厂消息总线（主通道）
                 msgReady();
                 // 预热：先探到 DLNA 端口，首次 tools/call 就不用等发现
@@ -2473,6 +2488,12 @@ public final class PlayerBridge {
         } catch (Throwable t) {
             Log.w(TAG, "music_index write: " + t);
         }
+        /* v1.3.379 ★：改/删音乐源后**立即**把内存曲库、快照、电台全部作废。
+           以前只异步 reloadIndex()：后台线程完成前（尤其上一轮 olScan 还占着
+           synchronized 锁时）tracks / sLibrary 仍是旧源的全表，用户删完马上搜
+           还能搜到、点旧序号还能播已删的 OpenList 分享里的歌 —— 看起来像
+           「删了没删掉」。现在宁可短暂空库，也不让过期数据继续可搜可播。 */
+        invalidateLibrary();
         reloadIndex();
     }
 
@@ -2516,12 +2537,51 @@ public final class PlayerBridge {
 
     /** 后台重拉索引（loadIndex 是 synchronized，与MCP调用互斥） */
     public static void reloadIndex() {
+        idxGen++;   // v1.3.380：用户改源或手动「仅重载」⇒ 作废开机自动重试
         new Thread(new Runnable() {
             public void run() {
                 loadIndex();
                 SessionLog.i("web: reload music index -> " + indexUrl);
             }
         }, "pb-reload").start();
+    }
+
+    /**
+     * v1.3.380：开机自动补拉索引。
+     * 网络栈（Wi-Fi / 有线）比设备进程起得晚，首轮 loadIndex 常报
+     * ENETUNREACH (Network is unreachable)，并且只在 srcStats 里记红字、再也不重试，
+     * 用户每次重启都得手动点「仅重载」。这里在网络类失败后按 6s / 15s / 30s 自动重拉，
+     * 全部成功即停；用户改源或手动重载（idxGen 变化）立即作废，不覆盖新配置。
+     */
+    private static void scheduleBootIndexRetry() {
+        final int gen = idxGen;
+        final int[] waits = { 6000, 15000, 30000 };
+        new Thread(new Runnable() {
+            public void run() {
+                for (int i = 0; i < waits.length; i++) {
+                    try { Thread.sleep(waits[i]); } catch (Throwable t) { return; }
+                    if (gen != idxGen) return;
+                    loadIndex();
+                    if (idxErr.length() == 0) {
+                        Log.i(TAG, "boot index retry #" + (i + 1) + " ok");
+                        return;
+                    }
+                    if (!isNetUnreadyErr(idxErr)) {
+                        Log.w(TAG, "boot index retry #" + (i + 1) + " stopped: " + idxErr);
+                        return;
+                    }
+                    Log.w(TAG, "boot index retry #" + (i + 1) + " failed: " + idxErr);
+                }
+            }
+        }, "pb-idx-retry").start();
+    }
+
+    private static boolean isNetUnreadyErr(String e) {
+        if (e == null) return false;
+        String s = e.toLowerCase(java.util.Locale.US);
+        return s.contains("enetunreach") || s.contains("ehostunreach")
+            || s.contains("network is unreachable") || s.contains("unknownhost")
+            || s.contains("failed to connect");
     }
 
     // ---------------- 索引 ----------------
@@ -2676,6 +2736,19 @@ public final class PlayerBridge {
             }
         }
 
+        /* v1.3.379 ★：过期结果丢弃。上面这一轮用的是进入方法时快照的 urls；
+           期间用户可能改了音乐源（删掉 OpenList 分享那行），若把这份旧结果
+           提交回去，就会在 invalidateLibrary() 之后又把已删源的曲目灌回库里。 */
+        List<String> nowUrls;
+        synchronized (indexUrls) {
+            nowUrls = new ArrayList<String>(indexUrls);
+        }
+        if (!nowUrls.equals(urls)) {
+            Log.i(TAG, "index result stale (source list changed), discarded: " + urls.size()
+                    + " -> " + nowUrls.size());
+            return;
+        }
+
         tracks.clear();
         tracks.addAll(nt);
         saveLibrary(nt);        // v1.3.374：留一份完整曲库副本，供曲库视角入口自愈
@@ -2686,8 +2759,7 @@ public final class PlayerBridge {
             sIdxVer++;
         }
         onlineAppends = 0;      // v1.3.178：整表重建 ⇒ 在线 append 的账也归零
-        radios.clear();
-        radios.addAll(nr);
+        mergeRadios();          // ★ v1.3.386：电台列表=自定义独立名单，index 自带电台不自动并入
         srcStats.clear();
         srcStats.addAll(stats);
         // v1.3.371：任一源是 light ⇒ 进按需模式（本地段不在内存，点歌/随机现拉）
@@ -2704,6 +2776,183 @@ public final class PlayerBridge {
         } else {
             SessionLog.i("music index FAIL (all sources): " + idxErr);
         }
+        mergeRadios();   // v1.3.385：音乐源重载后把独立电台并回来
+    }
+
+    /* ==================== v1.3.385：独立电台 JSON（不连音乐库也能单独用） ==================== */
+    private static void parseRadioJson(String s, List<String[]> out) throws Exception {
+        String t = (s == null) ? "" : s.trim();
+        if (t.length() == 0) {
+            throw new Exception("没有收到 JSON 内容");
+        }
+        JSONArray a;
+        if (t.startsWith("[")) {
+            a = new JSONArray(t);
+        } else {
+            JSONObject o = new JSONObject(t);
+            a = o.optJSONArray("radios");
+            if (a == null) a = o.optJSONArray("list");
+            if (a == null) a = o.optJSONArray("stations");
+        }
+        if (a == null) {
+            throw new Exception("JSON 里找不到电台数组（需要 [...] 或 {radios:[...]}）");
+        }
+        for (int i = 0; i < a.length(); i++) {
+            Object v = a.opt(i);
+            String nm = "", url = "";
+            if (v instanceof JSONObject) {
+                JSONObject r = (JSONObject) v;
+                nm = r.optString("name", "");
+                if (nm.length() == 0) nm = r.optString("title", "");
+                url = r.optString("url", "");
+                if (url.length() == 0) url = r.optString("stream", "");
+            } else if (v instanceof String) {
+                String line = ((String) v).trim();
+                int p = line.indexOf('|');
+                if (p > 0) {
+                    nm = line.substring(0, p).trim();
+                    url = line.substring(p + 1).trim();
+                } else {
+                    nm = line;
+                }
+            }
+            nm = nm.trim();
+            url = url.trim();
+            if (nm.length() == 0 || url.length() == 0) continue;
+            if (!url.startsWith("http://") && !url.startsWith("https://")) continue;
+            boolean dup = false;
+            for (int j = 0; j < out.size(); j++) {
+                if (nm.equalsIgnoreCase(out.get(j)[0])) { dup = true; break; }
+            }
+            if (!dup) out.add(new String[]{nm, url});
+        }
+    }
+
+    private static synchronized void removeLocalRadios() {
+        for (int i = radios.size() - 1; i >= 0; i--) {
+            boolean mine = false;
+            for (int j = 0; j < localRadios.size(); j++) {
+                if (radios.get(i) == localRadios.get(j)) { mine = true; break; }
+            }
+            if (mine) radios.remove(i);
+        }
+    }
+
+    private static synchronized void mergeRadios() {
+        /* ★ v1.3.386：电台列表 = 自定义独立名单（手动导入 / 从媒体库下载），
+           index.json 自带的电台**不再自动并入** —— 否则每次 reload 都会顶掉自定义列表。
+           服务端电台想用：网页 8080 电台卡片点「从媒体库下载列表」手动拉一份进来。 */
+        radios.clear();
+        radios.addAll(localRadios);
+    }
+
+    /** 启动读盘（files/radios_local.json），并并入当前电台名单。 */
+    public static synchronized void loadLocalRadios() {
+        localRadios.clear();
+        if (app == null) return;
+        try {
+            File f = new File(app.getFilesDir(), LOCAL_RADIOS_FILE);
+            if (!f.exists()) return;
+            String s = readFile(f).trim();
+            if (s.length() == 0) return;
+            parseRadioJson(s, localRadios);
+            mergeRadios();
+            Log.i(TAG, "local radios loaded: " + localRadios.size());
+        } catch (Throwable t) {
+            Log.w(TAG, "loadLocalRadios: " + t);
+        }
+    }
+
+    /** 导入独立电台 JSON（覆盖 files/radios_local.json），返回有效台数。 */
+    public static synchronized int importLocalRadios(String raw) throws Exception {
+        return importLocalRadios(raw, false);
+    }
+
+    /** merge=true 时与已有独立电台合并（按 name 去重，已有条目不动）—— 供「从媒体库下载列表」用。 */
+    public static synchronized int importLocalRadios(String raw, boolean merge) throws Exception {
+        List<String[]> nr = new ArrayList<String[]>();
+        parseRadioJson(raw, nr);
+        if (nr.size() == 0) {
+            throw new Exception("没有解析出有效电台（每条需要 name 和 http(s) url）");
+        }
+        if (app == null) throw new Exception("应用上下文未初始化");
+        List<String[]> next = merge ? new ArrayList<String[]>(localRadios) : new ArrayList<String[]>();
+        int added = 0;
+        for (int i = 0; i < nr.size(); i++) {
+            boolean dup = false;
+            for (int j = 0; j < next.size(); j++) {
+                if (nr.get(i)[0].equalsIgnoreCase(next.get(j)[0])) { dup = true; break; }
+            }
+            if (!dup) {
+                next.add(nr.get(i));
+                added++;
+            }
+        }
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < next.size(); i++) {
+            JSONObject r = new JSONObject();
+            r.put("name", next.get(i)[0]);
+            r.put("url", next.get(i)[1]);
+            arr.put(r);
+        }
+        File f = new File(app.getFilesDir(), LOCAL_RADIOS_FILE);
+        java.io.FileOutputStream os = new java.io.FileOutputStream(f);
+        try {
+            os.write(arr.toString(2).getBytes("UTF-8"));
+        } finally {
+            os.close();
+        }
+        removeLocalRadios();
+        localRadios.clear();
+        localRadios.addAll(next);
+        mergeRadios();
+        Log.i(TAG, "importLocalRadios(merge=" + merge + "): +" + added + ", total local=" + next.size());
+        return added;
+    }
+
+    /** 清空独立电台（不影响音乐源服务端的 radios.json）。 */
+    public static synchronized int clearLocalRadios() {
+        int n = localRadios.size();
+        removeLocalRadios();
+        localRadios.clear();
+        mergeRadios();          // ★ v1.3.386：电台列表=独立名单，清掉后电台列表随之清空
+        if (app != null) {
+            File f = new File(app.getFilesDir(), LOCAL_RADIOS_FILE);
+            if (f.exists()) f.delete();
+        }
+        return n;
+    }
+
+    /** 导出当前全部电台（= 自定义独立名单，v1.3.386 起不含 index 自带电台），含 name/url。 */
+    public static synchronized String exportRadiosJson() {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < radios.size(); i++) {
+            try {
+                JSONObject r = new JSONObject();
+                r.put("name", radios.get(i)[0]);
+                r.put("url", radios.get(i)[1]);
+                arr.put(r);
+            } catch (Throwable ignored) {}
+        }
+        try {
+            return arr.toString(2);
+        } catch (Throwable t) {
+            return arr.toString();
+        }
+    }
+
+    /** 仅独立电台名单（供 /api/radios 回显）。 */
+    public static synchronized JSONArray localRadiosJson() {
+        JSONArray arr = new JSONArray();
+        for (int i = 0; i < localRadios.size(); i++) {
+            try {
+                JSONObject r = new JSONObject();
+                r.put("name", localRadios.get(i)[0]);
+                r.put("url", localRadios.get(i)[1]);
+                arr.put(r);
+            } catch (Throwable ignored) {}
+        }
+        return arr;
     }
 
     private static synchronized String[] find(String q) {
@@ -3456,6 +3705,33 @@ public final class PlayerBridge {
                 sLibrary.add(e == null ? null : e.clone());   // 副本：别让后续改 via 污染快照
             }
         }
+    }
+
+    /**
+     * v1.3.379：音乐源变更 ⇒ 旧库立即作废（不是等后台重拉完）。
+     * sLibrary 也一起清，否则 restoreLibraryIfShrunk() 会把旧快照又灌回 tracks。
+     */
+    private static void invalidateLibrary() {
+        synchronized (sLibrary) {
+            sLibrary.clear();
+        }
+        synchronized (tracks) {
+            tracks.clear();
+        }
+        synchronized (localTracks) {
+            localTracks.clear();
+            sIdxVer++;
+        }
+        radios.clear();
+        mergeRadios();   // v1.3.385：换音乐源后独立电台保留
+        srcStats.clear();
+        onlineAppends = 0;
+        sIndexLight = false;
+        sLocalCount = 0;
+        sLocalApiBase = null;
+        idxLoaded = false;
+        idxErr = "";
+        Log.i(TAG, "library invalidated (music source changed)");
     }
 
     /** 曲库被队列构造路径缩小后，在曲库视角入口自愈回完整曲库。 */
@@ -4777,6 +5053,11 @@ public final class PlayerBridge {
                     + (radios.size() > 0 ? radioNames() : "当前没配电台")
                     + "），不要自己拼网址";
         }
+        /* ★ v1.3.377：m3u8 直播/点播清单统一走 player 本机改写代理。
+           Android 5.1 原生 MediaPlayer 的 PlaylistFetcher 会把协议相对分片
+           （//host/seg.aac）错拼成 https://<master-host>//host/seg.aac ⇒ error(1,-1)。
+           代理只改写清单文本（几百字节），分片仍由引擎直连 CDN。 */
+        url = hlsWrap(url);
         String perr = probeUrl(url);
         if (perr != null) {
             return "ERR 这个地址播不了：" + perr + "（" + url + "）";
@@ -4845,7 +5126,7 @@ public final class PlayerBridge {
 
     /** v1.3.117：电台统一出口。主通道 = 原厂消息总线；forceDlna 时直接走 DLNA。 */
     private static String playRadio(String[] r, String why, boolean forceDlna) {
-        String url = r[1];
+        String url = hlsWrap(r[1]);
         if (!forceDlna && msg(1, oneJson(r[0], url))) {
             pushed = true;
             /* v1.3.196：切台 ⇒ 上一首歌的专辑/时长/来源当场作废。
@@ -4884,7 +5165,7 @@ public final class PlayerBridge {
      */
     private static String playAllRadios(String why, int start) {
         if (radios.size() == 0) {
-            return "ERR 电台列表是空的（NAS 的 radios.json 里加，或在音乐服务网页上添加）";
+            return "ERR 电台列表是空的：网页 8080 电台卡片点「从媒体库下载列表」或导入 JSON 先建一份";
         }
         int n = pushRadios(why, start);
         if (n <= 0) {
@@ -5024,6 +5305,23 @@ public final class PlayerBridge {
      *
      * @return null = 可以用；否则是给人看的原因。
      */
+    /** v1.3.377：把 .m3u8 直播/点播清单包一层 player 本机改写代理。
+     *  Android 5.1 原生 MediaPlayer 的 PlaylistFetcher 把协议相对分片
+     *  "//host/seg.aac" 错拼成 "https://<master-host>//host/seg.aac" ⇒ 拉不到分片、
+     *  立刻 error(1,-1)。player :8080/r/m3u8?u=<原始URL> 只改写清单文本（~800B，
+     *  直播每 3~8s 刷一次），分片仍由引擎直连 CDN，不经设备转发。 */
+    private static String hlsWrap(String url) {
+        if (url == null || url.length() == 0
+                || !url.toLowerCase(java.util.Locale.ENGLISH).contains(".m3u8")) {
+            return url;
+        }
+        try {
+            return "http://127.0.0.1:8080/r/m3u8?u=" + URLEncoder.encode(url, "UTF-8");
+        } catch (Throwable t) {
+            return url;
+        }
+    }
+
     private static String probeUrl(String url) {
         HttpURLConnection c = null;
         try {

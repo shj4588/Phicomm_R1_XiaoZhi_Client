@@ -879,13 +879,11 @@
 .end method
 
 .method public static getMainWakeupWord(Landroid/content/Context;)Ljava/util/List;
-    .registers 4
+    .registers 5
     .param p0, "context"    # Landroid/content/Context;
     .annotation system Ldalvik/annotation/Signature;
         value = {
-            "(",
-            "Landroid/content/Context;",
-            ")",
+            "()",
             "Ljava/util/List",
             "<",
             "Ljava/lang/String;",
@@ -895,17 +893,50 @@
 
     .prologue
     # jp2 v1.3.71: factory wakeup word hard-wired to "小智小智".
-    #   was: R.array.default_wakeup_words (小讯小讯/交接手续) / SP main_wakeup_word.
-    #   cannot patch resources.arsc: it is inside the v1 signature, and Janus
-    #   replacement depends on that signature staying valid.
+    # v1.3.376: 8080 Web 可写 files/wake_word.txt 覆盖；读不到仍回出厂硬编码词。
+    # 注意：resources.arsc 在 v1 签名内，不能改；前置 dex 里的这段 smali 可以改。
+    :try_start_0
+    new-instance v2, Ljava/io/File;
+    invoke-virtual {p0}, Landroid/content/Context;->getFilesDir()Ljava/io/File;
+    move-result-object v3
+    const-string v0, "wake_word.txt"
+    invoke-direct {v2, v3, v0}, Ljava/io/File;-><init>(Ljava/io/File;Ljava/lang/String;)V
+
+    new-instance v3, Ljava/io/BufferedReader;
+    new-instance v0, Ljava/io/FileReader;
+    invoke-direct {v0, v2}, Ljava/io/FileReader;-><init>(Ljava/io/File;)V
+    invoke-direct {v3, v0}, Ljava/io/BufferedReader;-><init>(Ljava/io/Reader;)V
+    invoke-virtual {v3}, Ljava/io/BufferedReader;->readLine()Ljava/lang/String;
+    move-result-object v0
+    invoke-virtual {v3}, Ljava/io/BufferedReader;->close()V
+
+    if-eqz v0, :cond_376_default
+    invoke-virtual {v0}, Ljava/lang/String;->length()I
+    move-result v2
+    if-lez v2, :cond_376_default
+
     new-instance v1, Ljava/util/ArrayList;
-
     invoke-direct {v1}, Ljava/util/ArrayList;-><init>()V
-
-    const-string v0, "\u5c0f\u667a\u5c0f\u667a"
-
     invoke-interface {v1, v0}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+    :goto_376_return
+    return-object v1
 
+    :cond_376_default
+    :try_end_0
+    .catch Ljava/lang/Exception; {:try_start_0 .. :try_end_0} :catch_0
+
+    new-instance v1, Ljava/util/ArrayList;
+    invoke-direct {v1}, Ljava/util/ArrayList;-><init>()V
+    const-string v0, "\u5c0f\u667a\u5c0f\u667a"
+    invoke-interface {v1, v0}, Ljava/util/List;->add(Ljava/lang/Object;)Z
+    return-object v1
+
+    :catch_0
+    move-exception v2
+    new-instance v1, Ljava/util/ArrayList;
+    invoke-direct {v1}, Ljava/util/ArrayList;-><init>()V
+    const-string v0, "\u5c0f\u667a\u5c0f\u667a"
+    invoke-interface {v1, v0}, Ljava/util/List;->add(Ljava/lang/Object;)Z
     return-object v1
 .end method
 

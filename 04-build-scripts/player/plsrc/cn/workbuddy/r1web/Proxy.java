@@ -45,6 +45,17 @@ public final class Proxy {
         return devStatusCache.length() > 0 ? devStatusCache : null;
     }
 
+    /** 只读缓存里的 device 版本号（零网络请求，给 /api/ver 秒出用）；缓存为空返回 ""。 */
+    public static String cachedDeviceVer() {
+        String s = devStatusCache;
+        if (s == null || s.length() == 0) return "";
+        try {
+            return new org.json.JSONObject(s).optString("ver", "");
+        } catch (Throwable t) {
+            return "";
+        }
+    }
+
     /** 动过 device 状态（停用/启用）后清缓存，下次立刻重取。 */
     public static void invalidate() {
         devStatusCache = "";

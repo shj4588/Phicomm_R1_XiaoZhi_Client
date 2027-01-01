@@ -100,7 +100,9 @@ def main():
     for i, p in enumerate(parts):
         nb = len(p.encode("utf-8"))
         tail = len(p) - len(p.rstrip("\\"))
-        ok = (nb < 60000) and (tail == 0)
+        # split_by_bytes 已按转义单元切；块尾连续反斜杠为偶数（如完整 `\\`）
+        # 时结束引号不会被转义，只有奇数才会把 Java 字符串结束引号吃掉。
+        ok = (nb < 60000) and (tail % 2 == 0)
         if not ok:
             bad += 1
         print("   块 %d：%d 字符 / %d 字节  尾随反斜杠=%d  %s"

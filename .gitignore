@@ -43,3 +43,8 @@ desktop.ini
 # V2.0.8 起：release 构建时 baksmali/r8 留下的旧版备份目录（每次重建）
 04-build-scripts/device/_old_v24_*/
 04-build-scripts/player/_old_v24_*/
+
+# smali 补丁备份文件（工作树同步时带出来的历史备份，不进仓库）
+04-build-scripts/device/uni_smali/**/*.orig_boot
+04-build-scripts/device/uni_smali/**/*.pre*
+04-build-scripts/device/uni_smali/**/*.bak*

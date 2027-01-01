@@ -220,10 +220,11 @@ public final class SessionController implements
         return true;
     }
 
-    /** files/idle&lt;N&gt;：显式指定续听窗口秒数（20..600），优先级高于上面那个开关。0 = 没指定 */
-    private long filesIdleMs() {
+    /** v1.3.376：files/idle&lt;N&gt;：自定义空闲断开秒数（1..60），优先级高于 auto_disconnect 开关。
+     *  0 = 没指定。连续对话关掉时本项与开关都不起效（单轮模式说完即下线）。 */
+    public static long filesIdleMs(android.content.Context ctx) {
         try {
-            java.io.File[] fs = appContext.getFilesDir().listFiles();
+            java.io.File[] fs = ctx.getFilesDir().listFiles();
             if (fs == null) {
                 return 0L;
             }
@@ -235,7 +236,7 @@ public final class SessionController implements
                 }
                 try {
                     long v = Long.parseLong(n.substring(4));
-                    if (v >= 20L && v <= 600L) {
+                    if (v >= 1L && v <= 60L) {
                         best = v * 1000L;
                     }
                 } catch (Throwable ignored) {
@@ -245,6 +246,44 @@ public final class SessionController implements
         } catch (Throwable t) {
             return 0L;
         }
+    }
+
+    /** 写自定义空闲秒数（先清旧 idle* 文件，避免多个残留互相打架） */
+    public static void setIdleSec(android.content.Context ctx, int sec) {
+        clearIdleFiles(ctx);
+        try {
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(
+                    new java.io.File(ctx.getFilesDir(), "idle" + sec), false);
+            fos.write("1".getBytes("UTF-8"));
+            fos.close();
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /** 清空自定义空闲秒数（回落到 auto_disconnect 开关的 60s / 默认 90s） */
+    public static void clearIdleFiles(android.content.Context ctx) {
+        try {
+            java.io.File[] fs = ctx.getFilesDir().listFiles();
+            if (fs == null) {
+                return;
+            }
+            for (int i = 0; i < fs.length; i++) {
+                String n = fs[i].getName();
+                if (n != null && n.startsWith("idle") && n.length() > 4) {
+                    try {
+                        Long.parseLong(n.substring(4));
+                        //noinspection ResultOfMethodCallIgnored
+                        fs[i].delete();
+                    } catch (Throwable ignored) {
+                    }
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+    }
+
+    private long filesIdleMs() {
+        return filesIdleMs(appContext);
     }
 
     private volatile long lastWinMs = -1L;
@@ -261,6 +300,15 @@ public final class SessionController implements
     private long idleWindowMs() {
         long f = filesIdleMs();
         boolean on = autoDisconnectOn();
+        // v1.3.376：连续对话关（单轮模式）时，空闲断开开关与自定义秒数都不起效
+        if (!continuousOn()) {
+            long v0 = 90000L;
+            listenIdleMs = v0;
+            if (ws != null) {
+                ws.setIdleCloseDelayMs(24L * 3600L * 1000L);
+            }
+            return v0;
+        }
         long v = f > 0L ? f : (on ? 60000L : 90000L);
         listenIdleMs = v;
         if (ws != null) {
@@ -2962,7 +3010,9 @@ public final class SessionController implements
      */
     private void scheduleIdleAlert() {
         main.removeCallbacks(idleAlertTask);
-        cueOnDisconnect = autoDisconnectOn() && idleAlertEnabled;
+        // v1.3.376：自定义 1~60s 或 60s 开关开启时，挂断那一刻补一声；
+        // 90s 默认模式服务器会自己播告别语；连续对话关（单轮模式）不出声。
+        cueOnDisconnect = continuousOn() && idleAlertEnabled && idleWindowMs() < 90000L;
     }
 
     /**

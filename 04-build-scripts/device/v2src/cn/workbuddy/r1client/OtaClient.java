@@ -73,6 +73,8 @@ public final class OtaClient {
      * （合成 MAC 对 NAS 无影响，NAS 不校验 OUI）。
      */
     private static final String OTA_URL = "https://api.tenclass.net/xiaozhi/ota/";
+    /** v1.3.384：自定义 MAC 文件（files/custom_mac，一行 aa:bb:cc:dd:ee:ff；空/不存在 = 用真实硬件 MAC） */
+    public static final String FILE_CUSTOM_MAC = "custom_mac";
     public static final String PREF = "r1client";
     private static final String KEY_TOKEN = "token";
     private static final String KEY_CLIENT_ID = "client_id";
@@ -460,6 +462,13 @@ public final class OtaClient {
      * 来源会写进 SessionLog，便于一眼看出走了哪条路。
      */
     private String deviceId() {
+        /* v1.3.384：自定义 MAC 优先级最高 —— OTA 的 Device-Id / mac_address
+           与 WS 握手头都走这个出口，故只改这一处即可整体换身份上报小智服务器。
+           不覆盖 SP device_id，停用后自动退回真实硬件 MAC。 */
+        String custom = customMac(ctx);
+        if (custom != null) {
+            return custom;
+        }
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         String saved = sp.getString(KEY_DEVICE_ID, null);
         if (saved != null && saved.length() > 0) {
@@ -481,8 +490,69 @@ public final class OtaClient {
         return mac;
     }
 
+    /** v1.3.384：读 files/custom_mac，返回规范化的 aa:bb:cc:dd:ee:ff；未启用或非法返回 null。 */
+    public static String customMac(Context ctx) {
+        try {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), FILE_CUSTOM_MAC);
+            if (!f.exists() || f.length() > 256) return null;
+            byte[] b = new byte[(int) f.length()];
+            java.io.FileInputStream in = new java.io.FileInputStream(f);
+            int n;
+            try {
+                n = in.read(b);
+            } finally {
+                in.close();
+            }
+            if (n <= 0) return null;
+            return normalizeMac(new String(b, 0, n, "UTF-8"));
+        } catch (Throwable t) {
+            Log.w(TAG, "customMac read: " + t);
+            return null;
+        }
+    }
+
+    /** v1.3.384：MAC 规范化 —— 接受 aa:bb:.. / AA-BB-.. / AABBCCDDEEFF，统一小写带冒号。 */
+    public static String normalizeMac(String raw) {
+        if (raw == null) return null;
+        String s = raw.trim().toLowerCase().replace(":", "").replace("-", "")
+                .replace(" ", "").replace("_", "");
+        if (s.length() != 12) return null;
+        for (int i = 0; i < 12; i++) {
+            char c = s.charAt(i);
+            if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f'))) return null;
+        }
+        StringBuilder sb = new StringBuilder(17);
+        for (int i = 0; i < 12; i += 2) {
+            if (i > 0) sb.append(':');
+            sb.append(s.charAt(i)).append(s.charAt(i + 1));
+        }
+        return sb.toString();
+    }
+
+    /** v1.3.384：写/删 files/custom_mac；空 = 关闭（回真实硬件 MAC）。@return 格式是否合法 */
+    public static boolean setCustomMac(Context ctx, String raw) {
+        try {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), FILE_CUSTOM_MAC);
+            if (raw == null || raw.trim().length() == 0
+                    || "off".equalsIgnoreCase(raw.trim()) || "0".equals(raw.trim())) {
+                //noinspection ResultOfMethodCallIgnored
+                f.delete();
+                return true;
+            }
+            String mac = normalizeMac(raw);
+            if (mac == null) return false;
+            java.io.FileOutputStream fos = new java.io.FileOutputStream(f, false);
+            fos.write(mac.getBytes("UTF-8"));
+            fos.close();
+            return true;
+        } catch (Throwable t) {
+            Log.w(TAG, "setCustomMac: " + t);
+            return false;
+        }
+    }
+
     /** ① 真实网卡地址（纯 Java ioctl，不需要 ACCESS_WIFI_STATE 权限，API22 可读） */
-    private static String hardwareMac() {
+    public static String hardwareMac() {
         String fallback = null;
         try {
             Enumeration<NetworkInterface> it = NetworkInterface.getNetworkInterfaces();

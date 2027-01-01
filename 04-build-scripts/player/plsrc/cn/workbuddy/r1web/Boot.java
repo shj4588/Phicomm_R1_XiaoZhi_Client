@@ -29,7 +29,7 @@ import java.util.List;
  * 行为与丢失前逐条一致（后续改动：VER、restoreOnBoot 调用）。</p>
  */
 public final class Boot {
-    public static final String VER = "pl-1.6.171";    // ★ 长按歌词手动匹配（列落雪全部候选 / 搜索 / 指定一份永久绑定）
+    public static final String VER = "pl-1.6.220";    // ★ 电台清空按钮改「清空列表」（仍只清设备端独立名单，不动音乐源）
     public static final String TAG = "R1WEB";
 
     public static Context app;

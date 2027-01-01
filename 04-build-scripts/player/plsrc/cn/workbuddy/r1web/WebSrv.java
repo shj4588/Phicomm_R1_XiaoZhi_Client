@@ -248,7 +248,7 @@ public final class WebSrv {
         }
         OutputStream os = s.getOutputStream();
         try {
-            route(os, s, path, query, body, inm);
+            route(os, s, path, query, body, inm, method);
         } catch (Throwable t) {
             try {
                 txt(os, 500, jsonOk(false, "ERR " + t));
@@ -260,9 +260,18 @@ public final class WebSrv {
     }
 
     private static void route(OutputStream os, Socket sock, String path, Map<String, String> q,
-            String body, String inm) throws Exception {
+            String body, String inm, String method) throws Exception {
+        /* ★ pl-1.6.208：配网热点开着时，热点网段（192.168.43.x）的任何 HTTP 访问都给热点续期
+           （Wifi 的 watchdog 靠这个判断「还有人用」；页面每 10s 轮询 /api/wifi 就会续上）。 */
+        try {
+            Wifi.apClient(sock.getInetAddress().getHostAddress());
+        } catch (Throwable t) {
+            // ignore
+        }
         if (path.equals("/") || path.equals("/index.html")) {
             String html = Ui.html();
+            /* ★ pl-1.6.200：页面直出 player 版本，首屏 0ms 就有版本号，不再等轮询 */
+            html = html.replace("device \u2014 \u00b7 player \u2014", "device \u2014 \u00b7 player " + Boot.VER);
             if ("1".equals(q.get("embed"))) {
                 html = html.replace("<body>", "<body class=\"embed\">");
             }
@@ -284,6 +293,15 @@ public final class WebSrv {
             writeBytes(os, 200, "text/html; charset=utf-8", hb, cc);
             return;
         }
+        /* ★ pl-1.6.200：轻量版本口，只读本地常量与 Proxy 缓存，绝不阻塞网络。
+           页面加载即取；device 版本首次缓存未热时为空，稍后 /api/status 回来再补。 */
+        if (path.equals("/api/ver")) {
+            JSONObject v = new JSONObject();
+            v.put("ver", Boot.VER);
+            v.put("devVer", Proxy.cachedDeviceVer());
+            json(os, v.toString());
+            return;
+        }
         if (path.equals("/api/status")) {
             json(os, statusJson().toString());
             return;
@@ -303,6 +321,26 @@ public final class WebSrv {
             progResolveRedirect(os, q);
             return;
         }
+        /* ★ pl-1.6.173：HLS m3u8 清单改写代理（device 侧 hlsWrap 自动把
+           .m3u8 地址包到本路由）。只改清单文本，分片仍由引擎直连 CDN。 */
+        if (path.equals("/r/m3u8")) {
+            m3u8Proxy(os, q, method);
+            return;
+        }
+        /* ★ pl-1.6.174：把滚动 m3u8 的分片字节拼成一条连续 HTTP 音频流。
+           Android 5.1 原生 MediaPlayer 解析裸 AAC 分片会报 ID3 -1007，但播
+           连续 ADTS/T MP3/TS 流完全正常（现有 51 个电台就是这么播的）。 */
+        if (path.equals("/r/hlslive")) {
+            hlsLive(os, q, method);
+            return;
+        }
+        /* ★ pl-1.6.175：把 m3u8 里的裸 ADTS AAC 分片实时转成标准 MPEG-TS。
+           Android 5.1 原生 PlaylistFetcher 解不了裸 AAC 分片（ID3 -1007），
+           但 TS + AAC 是它原生支持的 HLS 格式。 */
+        if (path.equals("/r/hlsts")) {
+            hlsTsSegment(os, q);
+            return;
+        }
         /* ★★ 设备状态（CPU/内存/温度/存储/进程）—— 本地采集，不依赖小智。
            不塞进 /api/status：CPU 要睡 250ms 取两次 /proc/stat，
            status 是 8s 一轮的主心跳，别让它跟着变慢。页面单独 5s 拉这个。 */
@@ -315,6 +353,13 @@ public final class WebSrv {
            我们注入的是原厂 player，没有那套服务端。 */
         if (path.equals("/api/bt")) {
             json(os, Bt.state().toString());
+            return;
+        }
+        /* ★ pl-1.6.207：WiFi 配网（换 WiFi 不用 adb / 原厂 App）。
+           player 是 uid 1000 system_app，自带 CHANGE_WIFI_STATE ⇒ 直接调 WifiManager。
+           状态走这里，动作走 /api/act 的 wifi_scan / wifi_connect / wifi_forget。 */
+        if (path.equals("/api/wifi")) {
+            json(os, Wifi.state().toString());
             return;
         }
         /* 外部播放源（DLNA / AirPlay）在不在 —— 看 :DlnaPlayer / :AirPlayer 进程。 */
@@ -509,6 +554,79 @@ public final class WebSrv {
                | src=wy | rid=548950024 | rman=1 | lt=本地曲库名 | la=本地歌手
              导入时原样交给 device 的 fav_add ⇒ 重传后不用再手动绑一次。
            以 # 开头的行是注释，空行忽略。 */
+        /* ============ v1.3.385：独立电台 JSON 导入导出 / 手动从媒体库下载 ============
+           电台名单落盘在 device 的 files/radios_local.json，不连音乐库也能单独点播；
+           默认不自动从媒体库下载 —— 只有点「从媒体库下载列表」才走 /api/radios/fetch。 */
+        if (path.equals("/api/radios") || path.equals("/api/radios/export")
+                || path.equals("/api/radios/import") || path.equals("/api/radios/fetch")
+                || path.equals("/api/radios/clear")) {
+            try {
+                if (path.equals("/api/radios")) {
+                    String s = Proxy.get("/api/radios", 4000);
+                    json(os, (s == null) ? "{\"ok\":false,\"msg\":\"小智未运行（8088 不可达）\"}" : s);
+                    return;
+                }
+                if (path.equals("/api/radios/export")) {
+                    String s = Proxy.get("/api/radios/export", 6000);
+                    if (s == null) {
+                        txt(os, 502, "小智未运行（8088 不可达），电台列表读不到");
+                        return;
+                    }
+                    String fn = "r1_radios_" + ymd() + ".json";
+                    writeBytes(os, 200, "application/json; charset=utf-8",
+                            s.getBytes("UTF-8"),
+                            "Content-Disposition: attachment; filename=\"" + fn + "\"\r\n");
+                    return;
+                }
+                if (path.equals("/api/radios/clear")) {
+                    String s = Proxy.post("/api/radios/clear", "", 4000);
+                    json(os, (s == null) ? jsonOk(false, "清空失败（8088 不可达）") : s);
+                    return;
+                }
+                String raw = (body == null) ? "" : body;
+                if (raw.trim().length() == 0) {
+                    json(os, jsonOk(false, "没有收到 JSON 内容"));
+                    return;
+                }
+                if (path.equals("/api/radios/import")) {
+                    String s = Proxy.post("/api/radios/import", "json=" + enc(raw), 8000);
+                    json(os, (s == null) ? jsonOk(false, "导入失败（8088 不可达）") : s);
+                    return;
+                }
+                // /api/radios/fetch：手动从媒体库下载电台列表（按台名合并进独立名单）
+                String b = nasBase();
+                if (b == null) {
+                    json(os, jsonOk(false, "取不到媒体库地址（未配置 NAS 8100 音乐源）"));
+                    return;
+                }
+                String js = httpGet(b + "/api/radios?dl=1", 6000);
+                if (js == null || js.trim().length() == 0 || js.trim().startsWith("<")) {
+                    String idx = httpGet(b + "/index.json?light=1", 6000);
+                    if (idx == null) {
+                        json(os, jsonOk(false, "媒体库电台列表取不到（" + b + "）"));
+                        return;
+                    }
+                    JSONArray ra = new JSONObject(idx).optJSONArray("radios");
+                    if (ra == null) {
+                        json(os, jsonOk(false, "媒体库没有电台列表"));
+                        return;
+                    }
+                    js = ra.toString();
+                }
+                String s = Proxy.post("/api/radios/import?merge=1", "json=" + enc(js), 8000);
+                if (s == null) {
+                    json(os, jsonOk(false, "已下载但写盘失败（8088 不可达）"));
+                    return;
+                }
+                JSONObject o = new JSONObject(s);
+                int n = o.optInt("n", 0);
+                json(os, jsonOk(o.optBoolean("ok"), "已从媒体库下载 " + n + " 个新电台"
+                        + (n == 0 ? "（已有相同台名）" : "")));
+            } catch (Throwable t) {
+                json(os, jsonOk(false, "电台操作失败：" + t));
+            }
+            return;
+        }
         if (path.equals("/api/fav/export")) {
             String fv = Proxy.get("/api/fav", 3000);
             if (fv == null || fv.length() == 0) {
@@ -1679,6 +1797,21 @@ public final class WebSrv {
             if ("bt_disconnect".equals(op)) {
                 return jsonOk(true, Bt.disconnect(q.get("addr")));
             }
+            /* ---- WiFi 配网（pl-1.6.207）---- */
+            if ("wifi_scan".equals(op)) {
+                return Wifi.scan().toString();
+            }
+            if ("wifi_connect".equals(op)) {
+                return Wifi.connect(q.get("ssid"), q.get("pwd"), q.get("sec"),
+                        parse01(q.get("hidden"))).toString();
+            }
+            if ("wifi_forget".equals(op)) {
+                return Wifi.forget(atoi(q.get("id"), -1)).toString();
+            }
+            /* pl-1.6.208：配网热点（SoftAP）。v=1 开 / v=0 关 / 不带 = 切换（顶部按键长按走切换） */
+            if ("wifi_hotspot".equals(op)) {
+                return Wifi.hotspot(q.get("v")).toString();
+            }
             /* ---- 外部播放源 DLNA / AirPlay：v=1 开，v=0 关 ---- */
             if ("dlna".equals(op) || "airplay".equals(op)) {
                 boolean on = !"0".equals(q.get("v"));
@@ -2420,6 +2553,411 @@ public final class WebSrv {
         return null;
     }
 
+    /** pl-1.6.173：把 m3u8 清单里的协议相对 / 相对 URI 按基址补全。 */
+    private static String resolveM3u8Uri(String s, String base) {
+        if (s == null || s.length() == 0) { return s; }
+        if (s.startsWith("//")) {
+            String scheme = base.toLowerCase().startsWith("https://") ? "https:" : "http:";
+            return scheme + s;
+        }
+        if (s.startsWith("http://") || s.startsWith("https://")) { return s; }
+        try { return new URL(new URL(base), s).toString(); } catch (Throwable t) { return s; }
+    }
+
+    private static String rewriteM3u8Line(String line, String base) {
+        String s = line.trim();
+        if (s.length() == 0) { return line; }
+        if (!s.startsWith("#")) { return resolveM3u8Uri(s, base); }
+        int p = line.indexOf("URI=\"");
+        if (p >= 0) {
+            int a = p + 5;
+            int b = line.indexOf('"', a);
+            if (b > a) {
+                String fix = resolveM3u8Uri(line.substring(a, b), base);
+                return line.substring(0, a) + fix + line.substring(b);
+            }
+        }
+        return line;
+    }
+
+    /**
+     * pl-1.6.173：Android 5.1 原生 MediaPlayer 的 PlaylistFetcher 把协议相对分片
+     * （//host/seg.aac）错拼成 https://<master-host>//host/seg.aac ⇒ 立刻 error(1,-1)。
+     * 本代理现拉 m3u8 文本、逐行补全 URI 后返给引擎；直播每 3~8s 刷一次清单，
+     * 每次仅 ~800B，分片音频由引擎直连 CDN，不经设备转发。
+     */
+    private static void m3u8Proxy(OutputStream os, Map<String, String> q, String method) {
+        String u = q.get("u");
+        if (u == null || u.length() == 0 || !u.startsWith("http")) {
+            try { txt(os, 400, "missing u"); } catch (Throwable ignore) { }
+            return;
+        }
+        if ("HEAD".equals(method)) {
+            try {
+                writeBytes(os, 200, "application/vnd.apple.mpegurl", new byte[0],
+                        "Cache-Control: no-store\r\n");
+            } catch (Throwable ignore) { }
+            return;
+        }
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(6000);
+            c.setRequestMethod("GET");
+            c.setRequestProperty("User-Agent", "R1/1.0");
+            c.setRequestProperty("Accept", "application/vnd.apple.mpegurl, */*");
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            if (code < 200 || code >= 300 || in == null) {
+                /* 干净失败：200 + 0 字节 audio/mpeg，不让 NuPlayer 重试 10 次卡死 */
+                writeBytes(os, 200, "audio/mpeg", new byte[0], null);
+                Boot.log("m3u8 proxy HTTP " + code + " " + u);
+                return;
+            }
+            BufferedReader r = new BufferedReader(new InputStreamReader(in, "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            boolean variant = false;
+            while ((line = r.readLine()) != null) {
+                String s = line.trim();
+                if (s.length() > 0 && !s.startsWith("#")) {
+                    String abs = resolveM3u8Uri(s, u);
+                    /* #EXT-X-STREAM-INF 后跟的是子清单而非分片：递归走 /r/m3u8；
+                       否则按分片走 /r/hlsts（内部自动区分 TS / 裸 AAC）。 */
+                    String prefix = variant
+                            ? "http://127.0.0.1:8080/r/m3u8?u="
+                            : "http://127.0.0.1:8080/r/hlsts?u=";
+                    line = prefix + java.net.URLEncoder.encode(abs, "UTF-8");
+                    variant = false;
+                } else {
+                    if (s.startsWith("#EXT-X-STREAM-INF")) { variant = true; }
+                    line = rewriteM3u8Line(line, u);
+                }
+                sb.append(line).append("\r\n");
+            }
+            r.close();
+            byte[] b = sb.toString().getBytes("UTF-8");
+            writeBytes(os, 200, "application/vnd.apple.mpegurl", b, null);
+            Boot.log("m3u8 proxy " + u + " -> " + b.length + "B");
+        } catch (Throwable t) {
+            try { writeBytes(os, 200, "audio/mpeg", new byte[0], null); } catch (Throwable ignore) { }
+            Boot.log("m3u8 proxy fail: " + t);
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignore) { } }
+        }
+    }
+    /** 拉文本（含换行）；失败返回 null。 */
+    private static String httpGetRaw(String url, int ms) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(url).openConnection();
+            c.setConnectTimeout(ms);
+            c.setReadTimeout(ms);
+            c.setRequestProperty("User-Agent", "R1/1.0");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) { return null; }
+            BufferedReader r = new BufferedReader(new InputStreamReader(c.getInputStream(), "UTF-8"));
+            StringBuilder sb = new StringBuilder();
+            String line;
+            while ((line = r.readLine()) != null) { sb.append(line).append('\n'); }
+            r.close();
+            return sb.toString();
+        } catch (Throwable t) {
+            return null;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignore) { } }
+        }
+    }
+
+    /** 把一个分片的音频字节写给下游；返回 false = 下游已断开。 */
+    private static boolean streamSegment(OutputStream os, String seg, byte[] buf) {
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(seg).openConnection();
+            c.setConnectTimeout(5000);
+            c.setReadTimeout(6000);
+            c.setRequestProperty("User-Agent", "R1/1.0");
+            int code = c.getResponseCode();
+            if (code < 200 || code >= 300) { return true; }
+            InputStream in = c.getInputStream();
+            int n;
+            while ((n = in.read(buf)) > 0) { os.write(buf, 0, n); }
+            os.flush();
+            in.close();
+            return true;
+        } catch (Throwable t) {
+            Boot.log("hls seg end " + seg + ": " + t);
+            return false;
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignore) { } }
+        }
+    }
+
+    /* ★ pl-1.6.174：m3u8 → 连续裸音频流。
+       Android 5.1 PlaylistFetcher 解析裸 AAC 分片报 "Unable to parse ID3 tag" (-1007)，
+       而同一批 ADTS 帧作为连续 HTTP 流喂给 MediaPlayer 则走 GenericSource/AACExtractor
+       正常出声（与现有 51 路 ICY mp3 电台同路径）。每轮拉 m3u8、按 URL 去重追新分片，
+       首轮只送最后 2 片起播（~14s），之后每新增一片就追加一片，直播延迟 ~7~14s。
+       每连接一线程（pl-1.6.157）⇒ 长连接不堵 8080 控制台。 */
+    private static void hlsLive(OutputStream os, Map<String, String> q, String method) {
+        String u = q.get("u");
+        if (u == null || u.length() == 0 || !u.startsWith("http")) {
+            try { txt(os, 400, "missing u"); } catch (Throwable ignore) { }
+            return;
+        }
+        String first = httpGetRaw(u, 3500);
+        if (first == null) {
+            try { writeBytes(os, 200, "audio/mpeg", new byte[0], null); } catch (Throwable ignore) { }
+            Boot.log("hls live: playlist unreachable " + u);
+            return;
+        }
+        String ct = "audio/aacp";
+        String probeSeg = "";
+        for (String ln : first.split("\r?\n")) {
+            String s = ln.trim();
+            if (s.length() > 0 && !s.startsWith("#")) { probeSeg = resolveM3u8Uri(s, u).toLowerCase(); break; }
+        }
+        if (probeSeg.contains(".ts")) { ct = "video/mp2t"; }
+        else if (probeSeg.contains(".mp3")) { ct = "audio/mpeg"; }
+        if ("HEAD".equals(method)) {
+            try { writeBytes(os, 200, ct, new byte[0], null); } catch (Throwable ignore) { }
+            return;
+        }
+        try {
+            StringBuilder h = new StringBuilder();
+            h.append("HTTP/1.0 200 OK\r\n");
+            h.append("Content-Type: ").append(ct).append("\r\n");
+            h.append("Cache-Control: no-store\r\n");
+            h.append("Connection: close\r\n\r\n");
+            os.write(h.toString().getBytes("UTF-8"));
+            os.flush();
+        } catch (Throwable t) { return; }
+        java.util.Set<String> seen = new java.util.HashSet<String>();
+        byte[] buf = new byte[16384];
+        boolean firstRound = true;
+        for (int round = 0; round < 720; round++) {
+            try {
+                String text = firstRound ? first : httpGetRaw(u, 4000);
+                firstRound = false;
+                if (text != null) {
+                    ArrayList<String> fresh = new ArrayList<String>();
+                    ArrayList<String> cur = new ArrayList<String>();
+                    for (String ln : text.split("\r?\n")) {
+                        String s = ln.trim();
+                        if (s.length() == 0 || s.startsWith("#")) { continue; }
+                        String abs = resolveM3u8Uri(s, u);
+                        cur.add(abs);
+                        if (!seen.contains(abs)) { seen.add(abs); fresh.add(abs); }
+                    }
+                    if (round == 0 && fresh.size() > 2) {
+                        fresh = new ArrayList<String>(fresh.subList(fresh.size() - 2, fresh.size()));
+                    }
+                    for (int i = 0; i < fresh.size(); i++) {
+                        if (!streamSegment(os, fresh.get(i), buf)) { return; }
+                    }
+                    if (seen.size() > 300) {
+                        seen.clear();
+                        seen.addAll(cur);
+                    }
+                }
+                Thread.sleep(1200);
+            } catch (Throwable t) {
+                Boot.log("hls live end " + u + ": " + t);
+                return;
+            }
+        }
+    }
+    /** pl-1.6.175：MPEG-2 CRC32（PAT/PMT section 校验用）。 */
+    private static long crc32Mpeg2(byte[] d, int off, int len) {
+        long crc = 0xFFFFFFFFL;
+        for (int i = off; i < off + len; i++) {
+            crc ^= ((long) (d[i] & 0xFF)) << 24;
+            for (int k = 0; k < 8; k++) {
+                crc = (crc & 0x80000000L) != 0
+                        ? ((crc << 1) ^ 0x04C11DB7L) & 0xFFFFFFFFL
+                        : (crc << 1) & 0xFFFFFFFFL;
+            }
+        }
+        return crc;
+    }
+
+    private static void put16(byte[] b, int p, int v) {
+        b[p] = (byte) (v >>> 8); b[p + 1] = (byte) v;
+    }
+
+    private static void put32(byte[] b, int p, long v) {
+        b[p] = (byte) (v >>> 24); b[p + 1] = (byte) (v >>> 16);
+        b[p + 2] = (byte) (v >>> 8); b[p + 3] = (byte) v;
+    }
+
+    private static byte[] tsPacket(int pid, byte[] payload, int cc, boolean pusi) {
+        byte[] b = new byte[188];
+        b[0] = 0x47;
+        b[1] = (byte) ((pusi ? 0x40 : 0x00) | ((pid >>> 8) & 0x1F));
+        b[2] = (byte) (pid & 0xFF);
+        b[3] = (byte) (0x10 | (cc & 0x0F));
+        int len = Math.min(payload.length, 184);
+        System.arraycopy(payload, 0, b, 4, len);
+        for (int i = 4 + len; i < 188; i++) { b[i] = (byte) 0xFF; }
+        return b;
+    }
+
+    private static byte[] patSec(int pmtPid) {
+        byte[] body = new byte[9];
+        put16(body, 0, 1);
+        body[2] = (byte) 0xC1; body[3] = 0; body[4] = 0;
+        put16(body, 5, 1);
+        put16(body, 7, 0xE000 | pmtPid);
+        byte[] sec = new byte[3 + 9 + 4];
+        sec[0] = 0x00;
+        put16(sec, 1, 0xB000 | (9 + 4));
+        System.arraycopy(body, 0, sec, 3, 9);
+        put32(sec, 12, crc32Mpeg2(sec, 0, 12));
+        byte[] ret = new byte[1 + sec.length];
+        ret[0] = 0x00;
+        System.arraycopy(sec, 0, ret, 1, sec.length);
+        return ret;
+    }
+
+    /** PMT：stream_type=0x0F (ADTS AAC)，ES_info_length=0（不带 descriptor）。
+        注意：绝不能塞 2 字节 tag=0x05 descriptor —— 设备上较新的 ATSParser 把
+        0x05 当作 registration descriptor 读 32bit format_identifier，长度 <4 会
+        ABitReader::skipBits 越界把 mediaserver abort 掉；AAC codec config 由
+        ElementaryStreamQueue::AAC 从 PES 内的 ADTS 头自行生成。 */
+    private static byte[] pmtSec(int esPid) {
+        byte[] body = new byte[9];
+        put16(body, 0, 1);
+        body[2] = (byte) 0xC1; body[3] = 0; body[4] = 0;
+        put16(body, 5, 0xE000 | esPid);
+        put16(body, 7, 0xC000);               // 2bit reserved(11) + 12bit program_info_length=0
+        byte[] es = new byte[5];
+        es[0] = 0x0F;                         // stream_type = ADTS AAC
+        put16(es, 1, 0xE000 | esPid);
+        put16(es, 3, 0xC000);                 // 2bit reserved(11) + 12bit ES_info_length=0
+        int slen = body.length + es.length + 4;
+        byte[] sec = new byte[3 + slen];
+        sec[0] = 0x02;
+        put16(sec, 1, 0xB000 | slen);
+        System.arraycopy(body, 0, sec, 3, body.length);
+        System.arraycopy(es, 0, sec, 3 + body.length, es.length);
+        put32(sec, 3 + slen - 4, crc32Mpeg2(sec, 0, 3 + slen - 4));
+        byte[] ret = new byte[1 + sec.length];
+        ret[0] = 0x00;
+        System.arraycopy(sec, 0, ret, 1, sec.length);
+        return ret;
+    }
+
+    /* 每个 PID 各自的 continuity_counter 与相对 PTS 起点，跨分片连续递增。 */
+    private static long sTsBaseMs = -1;
+    private static long sTsNextPts = -1;
+    private static int sPatCc = 0, sPmtCc = 0, sPesCc = 0;
+
+    /** ADTS AAC 分片 -> 标准 MPEG-TS（PAT/PMT/PES，PES 直接承载带 ADTS 头的原始帧）。 */
+    private static byte[] adtsToTs(byte[] data) {
+        if (data.length < 7
+                || (data[0] & 0xFF) != 0xFF || (data[1] & 0xF0) != 0xF0) {
+            return new byte[0];
+        }
+        java.io.ByteArrayOutputStream out = new java.io.ByteArrayOutputStream();
+        out.write(tsPacket(0x0000, patSec(0x1000), sPatCc++ & 0x0F, true), 0, 188);
+        out.write(tsPacket(0x1000, pmtSec(0x1001), sPmtCc++ & 0x0F, true), 0, 188);
+        byte[] raw = data;
+        int pesLen = 3 + 5 + raw.length;
+        byte[] pes = new byte[14 + raw.length];
+        pes[0] = 0x00; pes[1] = 0x00; pes[2] = 0x01; pes[3] = (byte) 0xC0;
+        put16(pes, 4, pesLen <= 65535 ? pesLen : 0);
+        pes[6] = (byte) 0x80; pes[7] = (byte) 0x80; pes[8] = 0x05;
+        if (sTsBaseMs < 0) { sTsBaseMs = System.currentTimeMillis(); }
+        long ptsNow = (System.currentTimeMillis() - sTsBaseMs) * 90L;
+        /* 分片约 7.01s：保证 PTS 严格单调（每片 +7s），避免进度读数来回跳；
+           若落后墙钟超过 30s（暂停 / 重连），重新对齐到墙钟。 */
+        long pts = (sTsNextPts < 0 || ptsNow > sTsNextPts + 2700000L)
+                ? ptsNow : sTsNextPts;
+        if (pts < 0) { pts = 0; }
+        pts &= 0x1FFFFFFFFL;
+        sTsNextPts = (pts + 630000L) & 0x1FFFFFFFFL;
+        pes[9] = (byte) (0x21 | ((pts >>> 30) & 0x0E));
+        pes[10] = (byte) ((pts >>> 22) & 0xFF);
+        pes[11] = (byte) (0x01 | ((pts >>> 15) & 0xFE));
+        pes[12] = (byte) ((pts >>> 7) & 0xFF);
+        pes[13] = (byte) (((pts & 0x7F) << 1) | 0x01);
+        System.arraycopy(raw, 0, pes, 14, raw.length);
+        int p = 0;
+        int cc = sPesCc;
+        boolean first = true;
+        while (p < pes.length) {
+            int chunk = Math.min(184, pes.length - p);
+            byte[] pay = new byte[184];
+            int afc = 0x10;
+            if (chunk < 184) {
+                int stuff = 184 - chunk;
+                if (stuff == 1) {
+                    pay[0] = 0x00;
+                    System.arraycopy(pes, p, pay, 1, chunk);
+                } else {
+                    pay[0] = (byte) (stuff - 1); pay[1] = 0x00;
+                    for (int k = 2; k < stuff; k++) { pay[k] = (byte) 0xFF; }
+                    System.arraycopy(pes, p, pay, stuff, chunk);
+                }
+                afc = 0x30;
+            } else {
+                System.arraycopy(pes, p, pay, 0, 184);
+            }
+            byte[] hdr = new byte[] {
+                    0x47,
+                    (byte) ((first ? 0x40 : 0x00) | (0x1001 >>> 8)),
+                    (byte) (0x1001 & 0xFF),
+                    (byte) (afc | (cc & 0x0F))
+            };
+            out.write(hdr, 0, 4);
+            out.write(pay, 0, 184);
+            cc++;
+            first = false;
+            p += chunk;
+        }
+        sPesCc = cc;
+        return out.toByteArray();
+    }
+
+    /** /r/hlsts：拉一个 ADTS AAC 分片，转成 MPEG-TS 后交给引擎。 */
+    private static void hlsTsSegment(OutputStream os, Map<String, String> q) {
+        String u = q.get("u");
+        if (u == null || u.length() == 0 || !u.startsWith("http")) {
+            try { txt(os, 400, "missing u"); } catch (Throwable ignore) { }
+            return;
+        }
+        HttpURLConnection c = null;
+        try {
+            c = (HttpURLConnection) new URL(u).openConnection();
+            c.setConnectTimeout(6000);
+            c.setReadTimeout(8000);
+            c.setRequestProperty("User-Agent", "R1/1.0");
+            int code = c.getResponseCode();
+            InputStream in = (code >= 200 && code < 300) ? c.getInputStream() : c.getErrorStream();
+            if (in == null) {
+                writeBytes(os, 200, "video/mp2t", new byte[0], null);
+                return;
+            }
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = in.read(buf)) > 0) { bo.write(buf, 0, n); }
+            in.close();
+            byte[] seg = bo.toByteArray();
+            /* 本身已是标准 MPEG-TS（如央广/齐鲁的 .ts 分片）直接透传；
+               裸 ADTS AAC（如蜻蜓 FM 的 .aac 分片）才做 ADTS->TS 重封装。 */
+            byte[] ts = (seg.length >= 376 && seg[0] == 0x47
+                    && seg[188] == 0x47 && seg[376] == 0x47)
+                    ? seg : adtsToTs(seg);
+            writeBytes(os, 200, "video/mp2t", ts, null);
+        } catch (Throwable t) {
+            try { writeBytes(os, 200, "video/mp2t", new byte[0], null); } catch (Throwable ignore) { }
+            Boot.log("hls ts fail " + u + ": " + t);
+        } finally {
+            if (c != null) { try { c.disconnect(); } catch (Throwable ignore) { } }
+        }
+    }
     /** 简单 GET，带超时；失败返回 null。 */
     private static String httpGet(String url, int ms) {
         HttpURLConnection c = null;
