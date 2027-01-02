@@ -29,7 +29,7 @@ import java.util.List;
  * 行为与丢失前逐条一致（后续改动：VER、restoreOnBoot 调用）。</p>
  */
 public final class Boot {
-    public static final String VER = "pl-1.6.220";    // ★ 电台清空按钮改「清空列表」（仍只清设备端独立名单，不动音乐源）
+    public static final String VER = "pl-1.6.221";    // ★ 空闲自动断开关优先于 idleSec；时长项两级置灰
     public static final String TAG = "R1WEB";
 
     public static Context app;

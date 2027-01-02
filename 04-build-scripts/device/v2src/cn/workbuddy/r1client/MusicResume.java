@@ -362,6 +362,22 @@ public final class MusicResume {
         return ttsAudible();
     }
 
+    /**
+     * v1.3.391：TTS 播放流是否还占着 {@code STREAM_MUSIC}（含 4s 静音续播尾流）。
+     * 供 {@code PlayerBridge.kickPlay} 排除「TTS 静音尾流被误判成音乐已在出声」。
+     */
+    public static boolean ttsStreamOccupied() {
+        TtsPlayer p = ttsRef;
+        if (p == null) {
+            return false;
+        }
+        try {
+            return p.isStreamOccupied();
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
     /** v1.3.365：本轮会话是否还在（true = 语音触发，小智会有播报语；false = 网页/控制台点播，不会有） */
     public static boolean isSessionActive() {
         return sessionActive;

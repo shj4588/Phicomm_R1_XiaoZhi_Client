@@ -217,6 +217,17 @@ public final class TtsPlayer {
         return (playing && holdUntilMs == 0L) || !queue.isEmpty();
     }
 
+    /**
+     * v1.3.391：播放流是否还占着 {@code STREAM_MUSIC}（**含静音续播期**）。
+     *
+     * <p>与 {@link #isPlaying()} 的区别：静音续播时喇叭无声，但 AudioTrack 仍在，
+     * {@code AudioManager.isMusicActive()} 恒为 true。供 {@code PlayerBridge.kickPlay}
+     * 的「已在出声」判据排除这段 TTS 静音尾流，免得把 TTS 误认成音乐起播。</p>
+     */
+    public boolean isStreamOccupied() {
+        return playing || !queue.isEmpty();
+    }
+
     /** TTS 结束：仅标记，剩余音频继续播完（drain） */
     public void onTtsEnd() {
         Log.i(TAG, "TTS end signalled, queued=" + queue.size());

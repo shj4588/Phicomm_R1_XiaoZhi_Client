@@ -1087,7 +1087,7 @@ public final class WebConsole {
                 setFlag("auto_disconnect", on);
                 msg.append("autoDisconnect=").append(ad).append("(下轮会话生效) ");
             }
-            // v1.3.376：自定义空闲断开秒数（1..60，留空恢复默认），优先级高于 auto_disconnect 开关
+            // v1.3.376：自定义空闲断开秒数（1..60，留空恢复默认）；v1.3.390 仅在 auto_disconnect 开时生效
             String is = q.get("idleSec");
             if (is != null) {
                 String v = is.trim();
@@ -2396,8 +2396,9 @@ public final class WebConsole {
                 + "关 = 单轮模式，每次说完就挂断下线，下一句要重新喊唤醒词</span></label>"
                 + "<label class='f'><input type='checkbox' id='f_auto' onchange='dirty=1'>60s 自动断开"
                 + "<span class='hint'>开 = 对话结束 60s 主动挂断（抢在服务器告别语之前，"
-                + "本地在挂断那一刻补一声）；关 = 90s 续听，由小智自己播告别语。"
-                + "连续对话关掉时本项无效（根本走不到续听窗口）</span></label>"
+                + "本地在挂断那一刻补一声，可用「空闲断开时长」覆盖）；关 = 90s 续听，"
+                + "由小智自己播告别语，且忽略「空闲断开时长」。"
+                + "连续对话关掉时本项无效（唤醒后不说话 5s 即断开）</span></label>"
                 + "<label class='f'><input type='checkbox' id='f_mpause' onchange='dirty=1'>"
                 + "小智说话时暂停音乐"
                 // v1.3.138：开关语义统一 —— 唤醒轮也归它管（之前唤醒轮绕开开关）

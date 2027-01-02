@@ -19,8 +19,8 @@
 
 | 包 | 产物名 | 包内版本号 | 基线（测试序列） |
 |---|---|---|---|
-| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.9R2.apk` | `XzBootstrap.VERSION = 2.0.9R2` | `v1.3.389` |
-| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.9R2.apk` | `Boot.VER = pl-2.0.9R2` | `pl-1.6.220` |
+| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.9R2.apk` | `XzBootstrap.VERSION = 2.0.9R2` | `v1.3.391` |
+| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.9R2.apk` | `Boot.VER = pl-2.0.9R2` | `pl-1.6.221` |
 | so 宿主（Opus 编解码 so，无 root 只能由系统安装器解出） | `XiaoZhi_SoHost_V2.0.1.apk` | 沿用 V2.0.1 | — |
 
 > 升级时**按 md5 判断**，不要只看版本号字符串。
@@ -29,16 +29,20 @@
 
 ## ★ V2.0.9R2 相对 V2.0.9 更新了什么（2027-01-02）
 
-V2.0.9R2 直接在 V2.0.9 分支与 V2.0.9_Release 上修订：device 基线 `v1.3.386` 升到 `v1.3.389`，
-player 仍 `pl-1.6.220`（包内版本号随本次 Release 升 `2.0.9R2` / `pl-2.0.9R2`），
+V2.0.9R2 直接在 V2.0.9 分支与 V2.0.9_Release 上修订：device 基线 `v1.3.386` 升到 `v1.3.391`，
+player 由 `pl-1.6.220` 升到 `pl-1.6.221`（包内版本号随本次 Release 升 `2.0.9R2` / `pl-2.0.9R2`），
 配套服务端 `MyXiaoZhi_MediaServer V1.7.82`：
 
 - **手动暂停永不自动恢复**：网页 `usr_pause` / 实体顶键 / 语音 `pause|stop` 全部汇入 `noteUserPause()`，
   对话结束不再把暂停的音乐接回来；只有「音乐为小智让路」暂停才恢复（`MusicResume` 自维护在播态）
 - **让路 5 秒提前接回**：唤醒即停后 5 秒内小智没开口（误唤醒/无人说话）直接接回音乐，
   不等会话空闲断开（此前沿用 26 秒等待）；真开口即撤销提前接回定时器
-- **唤醒看门狗与空闲断开一致**：唤醒/握手后的无 TTS 看门狗改按 `idleWindowMs()`
-  （`files/idle<N>` > `auto_disconnect` 60s > 默认 90s；单轮模式恒 90s），不再固定 25s
+- **唤醒看门狗与空闲断开一致**：唤醒/握手后的无 TTS 看门狗改按 `idleWindowMs()`，不再固定 25s
+- **单轮唤醒 5 秒封顶**：关闭连续对话后唤醒无人说话，最长等 5s 即超时断开（不再一直聆听）
+- **空闲自动断开关优先级最高**：关掉「空闲自动断开」⇒ 90s 且忽略 `files/idle<N>` 空闲断开时长；
+  开关开启时才按 `files/idle<N>`(1~60s) > 默认 60s；8080 设置页空闲项两级置灰（连续对话 → 空闲自动断 → 时长）
+- **语音点播起播保护**：推新队列 2.5s 保护窗内不下发 pause，防 MediaPlayer PREPARING 态
+  `error(-38)` 摧毁队列（修「列表出来了但不播」）；补踢等待 TTS 静音续播尾流让出
 - **8100 落雪状态重启自更新**：服务端 V1.7.82 开机 12s 自检 + `/api/lx` 补测 + 顶栏 60s 轮询
 
 ---
@@ -136,7 +140,7 @@ cd 04-build-scripts/player   && bash build_rel_V209.sh    # → XiaoZhi_EchoServ
 
 发布脚本是**生成**出来的（`_gen_rel_v209.py` 读日常脚本改名、并在 javac 前临时把版本串
 改成 `2.0.9` / `pl-2.0.9`，构建完立刻还原）；源码树永远停在测试序列
-（`XzBootstrap.VERSION = 1.3.370`、`Boot.VER = pl-1.6.220`），两条线不会串。
+（`XzBootstrap.VERSION = 1.3.391`、`Boot.VER = pl-1.6.221`），两条线不会串。
 工具链放 `04-build-scripts/tools/`（或 `R1_TOOLS=<目录>`），详见 `04-build-scripts/环境说明.md`。
 
 ## 安装 / 升级

@@ -2,7 +2,7 @@
 # =============================================================================
 #  jp2-player RELEASE V2.0.9R2 —— 与测试版(pl-1.6.x)分开的第二条版本序列。
 #
-#  基线 = 测试版 pl-1.6.220，相对 V2.0.8（pl-1.6.171）的变化（2026-12-13 ~ 2027-01-01）：
+#  基线 = 测试版 pl-1.6.221，相对 V2.0.8（pl-1.6.171）的变化（2026-12-13 ~ 2027-01-02）：
 #    · Web 皮肤系统（pl-1.6.172~206）：日/夜切换 + 宽屏玻璃布局（≥901px 自动，⤢/⤡ 手动）
 #      + 6 预设自定义配色（主/辅色+背景+玻璃+文字色）+ 弹层 --popbg/--popfg 成对实色
 #      （按文字亮度自动配对，修白底白字）+ 全局 4px 细滚动条；WiFi 下拉只列扫描网络
@@ -12,6 +12,8 @@
 #    · 电台卡片（pl-1.6.218~220）：导出 JSON / 导入 JSON / 清空列表（只清设备端、
 #      走确认弹窗）/ 清除筛选（原「清空」消歧义）/ 全部导入播放列表（原「全部电台连播」）/
 #      从媒体库下载列表（默认不自动下载，电台列表=设备端自定义名单纯手动模型）
+#    · 空闲设置两级置灰（pl-1.6.221）：连续对话 → 空闲自动断开 → 空闲断开时长，
+#      关开关时长项置灰，文案与 device idleWindowMs() 优先级一致
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
 #  ★ 版本号策略：
@@ -1778,11 +1780,13 @@ chkUI      '保存唤醒词'       'function saveWake()'
 chkUI      '恢复默认唤醒词'   'function resetWake()'
 chkUI      '空闲时长输入框'   'inIdleSec'
 chkUI      '保存空闲时长'     'function saveIdleSec()'
-chkUI      '连续对话子项置灰' 'function continuousLock()'
-chk  "ui/player.html" '连续对话联动' 'if (key === "continuous") continuousLock();'
+chkUI      '两级父项置灰'     'function idleLock()'
+chk  "ui/player.html" '自动断开联动' 'if (key === "continuous" || key === "autoDisconnect") idleLock();'
 chk  "ui/player.html" '时长范围'     'min="1" max="60"'
 chk  "ui/player.html" '回显唤醒词'   'a.wakeWord || ""'
 chk  "ui/player.html" '回显空闲秒数' 'a.idleSec ? String(a.idleSec) : ""'
+chk  "ui/player.html" '关开关忽略时长文案' '且忽略「空闲断开时长」'
+chkNo "ui/player.html" '不再旧优先级文案' '优先级高于上方开关'
 # ---- pl-1.6.175：m3u8 清单改写代理 ----
 chk  "plsrc/cn/workbuddy/r1web/Boot.java" "版本 pl-2.0.9R2" 'VER = "pl-2.0.9R2"'
 # ---- pl-1.6.207：设置页「WiFi 配网」 ----

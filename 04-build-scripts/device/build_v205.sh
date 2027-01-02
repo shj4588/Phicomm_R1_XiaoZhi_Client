@@ -2505,7 +2505,7 @@ chk('XiaoZhiWs', xz, 'dismiss 提提示音', '把临时抬高的音量还原')
 
 # ---- v1.3.371：本地曲库按需（light 模式）----
 _pb371 = rd('v2src/cn/workbuddy/r1client/PlayerBridge.java')
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, 'light 请求参数',   'fetchUrl = fetchUrl + "?light=1";')
 chk('PlayerBridge', _pb371, '识别 light 应答',   'o.optInt("light", 0) == 1')
 chk('PlayerBridge', _pb371, '真实本地计数字段', 'sLocalCount = o.optInt("localCount", 0);')
@@ -2520,12 +2520,12 @@ chk('PlayerBridge', _pb371, '状态暴露 light',   'o.put("indexLight", sIndexL
 chkNo('PlayerBridge', _pb371, '随机不再只按内存全表', 'int n = pushSongs("random", randomIdx(cnt));')
 
 # ---- v1.3.372：light 下 Web 曲库搜索现拉 ----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, 'light 搜索现拉本地', 'hits = localFetchPage(key.length() > 0 ? key : null, false);')
 chk('PlayerBridge', _pb371, 'light 搜索分支',    'if (sIndexLight) {')
 
 # ---- v1.3.373：音乐源直接吃 OpenList 分享链接（设备端原生，不经过服务端）----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, '分享链接识别',   'private static boolean isShareUrl(String url)')
 chk('PlayerBridge', _pb371, '分享链接解析',   'private static String[] olParse(String url)')
 chk('PlayerBridge', _pb371, 'fs/list POST',   'private static JSONArray olList(String api, String vpath, String pwd)')
@@ -2537,7 +2537,7 @@ chk('PlayerBridge', _pb371, 'Web 搜索补内存本地段', '把内存里 via �
 chk('PlayerBridge', _pb371, '随机补内存本地段',     'random light: 内存本地段补 ')
 
 # ---- v1.3.374：完整曲库快照自愈（随便听后曲库不被缩小）----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, '曲库快照字段',   'private static final List<String[]> sLibrary')
 chk('PlayerBridge', _pb371, '快照保存',       'private static void saveLibrary(List<String[]> full)')
 chk('PlayerBridge', _pb371, '自愈方法',       'private static void restoreLibraryIfShrunk()')
@@ -2545,7 +2545,7 @@ chk('PlayerBridge', _pb371, 'loadIndex 存档', 'saveLibrary(nt);')
 chk('PlayerBridge', _pb371, '搜索入口自愈',   'restoreLibraryIfShrunk();')
 chk('PlayerBridge', _pb371, '状态暴露快照',   'o.put("library", sLibrary.size());')
 # ---- v1.3.375：歌词手动匹配（长按列全部候选 / 搜索 / 指定 / 恢复自动）----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, '手动绑定文件',        'LRC_PICKS_FILE = "lrc_picks.json"')
 chk('PlayerBridge', _pb371, '绑定读取',            'private static void loadLrcPicks()')
 chk('PlayerBridge', _pb371, '绑定落盘',            'private static void saveLrcPicks()')
@@ -2560,7 +2560,7 @@ _wc = rd('v2src/cn/workbuddy/r1client/WebConsole.java')
 chk('WebConsole', _wc, '歌词路由分派', 'lyricListJson(t, a, q.get("q"))')
 chk('WebConsole', _wc, '指定路由',     'PlayerBridge.lyricPickJson(')
 # ---- v1.3.376：原厂唤醒词入口 + 空闲断开 1~60s（连续对话子项）----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 _vp = rd('v2src/cn/workbuddy/r1client/VoicePower.java')
 chk('VoicePower', _vp, '暴露原厂引擎', 'public static Object engine()')
 _wc = rd('v2src/cn/workbuddy/r1client/WebConsole.java')
@@ -2580,24 +2580,24 @@ chk('SessionController', _sc, '单轮不生效',    'if (!continuousOn())')
 chk('WebConsole', _wc, '空闲秒数路由', 'SessionController.setIdleSec(app, sec)')
 chk('WebConsole', _wc, '状态回显',     'a.put("idleSec"')
 # ---- v1.3.377：m3u8 走 player 本机清单改写代理 ----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, 'm3u8 代理包装', 'http://127.0.0.1:8080/r/m3u8?u=')
 # ---- v1.3.378：队列推送按 Parcel UTF-16 字节预算，防 TransactionTooLargeException ----
 chk('PlayerBridge', _pb371, 'Parcel 预算 600000', 'BINDER_BUDGET = 600000')
 chk('PlayerBridge', _pb371, '按 UTF-16 计字节', 'int blen = 2 * (json.length() + 1);')
 # ---- v1.3.379：音乐源删除/变更立即清库作废 + 过期索引结果丢弃 ----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, '改源立即清库',   'invalidateLibrary();')
 chk('PlayerBridge', _pb371, '快照一并作废',   'private static void invalidateLibrary()')
 chk('PlayerBridge', _pb371, '过期结果丢弃',   'index result stale')
 # ---- v1.3.380：开机网络未就绪时音乐源自动补拉 ----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 chk('PlayerBridge', _pb371, '开机重试调度', 'scheduleBootIndexRetry()')
 chk('PlayerBridge', _pb371, '重试线程',     '"pb-idx-retry"')
 chk('PlayerBridge', _pb371, '代次作废',     'if (gen != idxGen) return;')
 chk('PlayerBridge', _pb371, '手动重载作废旧重试', 'idxGen++;')
 # ---- v1.3.383：长按顶部按键 = 开关配网热点（SoftAP） ----
-chk('XzBootstrap', boot, '版本 1.3.389', 'VERSION = "1.3.389"')
+chk('XzBootstrap', boot, '版本 1.3.391', 'VERSION = "1.3.391"')
 _kt381 = open('v2src/cn/workbuddy/r1client/TopKey.java', encoding='utf-8', errors='replace').read()
 chk('TopKey', _kt381, 'v1.3.383 长按 device 自足热点', 'Hotspot.toggle(ctx)')
 chk('TopKey', _kt381, 'v1.3.383 只点灯不播语音', 'promptNetLight')
@@ -2645,6 +2645,24 @@ chk('MusicResume', _mr387, 'v1.3.388 旧判据已替换', 'boolean fresh = music
 _sc389 = open('v2src/cn/workbuddy/r1client/SessionController.java', encoding='utf-8', errors='replace').read()
 chk('SessionController', _sc389, 'v1.3.389 唤醒看门狗注释', 'v1.3.389：唤醒/握手后的无 TTS 看门狗与「空闲断开时间」一致')
 chkNo('SessionController', _sc389, 'v1.3.389 不再固定 25s', 'armNoTtsWatchdog(NO_TTS_TIMEOUT_MS);')
+# ---- v1.3.390：单轮唤醒无话 5s 封顶 + 空闲自动断开关优先于 idleSec ----
+_sc390 = open('v2src/cn/workbuddy/r1client/SessionController.java', encoding='utf-8', errors='replace').read()
+chk('SessionController', _sc390, 'v1.3.390 单轮 5s 封顶', 'v = 5000L;')
+chk('SessionController', _sc390, 'v1.3.390 关开关忽略 idleSec', 'autoDisconnect=off(忽略 idleSec)')
+chkNo('SessionController', _sc390, 'v1.3.390 不再单轮 90s', 'long v0 = 90000L;')
+chkNo('SessionController', _sc390, 'v1.3.390 不再 idleSec 盖开关', 'f > 0L ? f : (on ? 60000L : 90000L)')
+_wc390 = open('v2src/cn/workbuddy/r1client/WebConsole.java', encoding='utf-8', errors='replace').read()
+chk('WebConsole', _wc390, 'v1.3.390 开关提示同步', '且忽略「空闲断开时长」')
+# ---- v1.3.391：语音点播起播保护（PREPARING 态 pause -38）+ 补踢排除 TTS 静音尾流 ----
+_pb391 = open('v2src/cn/workbuddy/r1client/PlayerBridge.java', encoding='utf-8', errors='replace').read()
+_mr391 = open('v2src/cn/workbuddy/r1client/MusicResume.java', encoding='utf-8', errors='replace').read()
+_tp391 = open('v2src/cn/workbuddy/r1client/TtsPlayer.java', encoding='utf-8', errors='replace').read()
+chk('PlayerBridge', _pb391, 'v1.3.391 起播保护窗字段', 'pendingStartTs')
+chk('PlayerBridge', _pb391, 'v1.3.391 推队列开保护窗', 'if (subType == 1) {')
+chk('PlayerBridge', _pb391, 'v1.3.391 pauseMusic 跳过', 'music pauseMusic skip: 新队列推送后')
+chk('PlayerBridge', _pb391, 'v1.3.391 kick 排除 TTS 尾流', 'MusicResume.ttsStreamOccupied()')
+chk('MusicResume', _mr391, 'v1.3.391 暴露 TTS 流占用', 'public static boolean ttsStreamOccupied()')
+chk('TtsPlayer', _tp391, 'v1.3.391 流占用判据', 'public boolean isStreamOccupied()')
 raise SystemExit(0 if ok else 1)
 PCHECK2
 if [ $? -ne 0 ]; then echo "自检未通过，终止"; exit 1; fi

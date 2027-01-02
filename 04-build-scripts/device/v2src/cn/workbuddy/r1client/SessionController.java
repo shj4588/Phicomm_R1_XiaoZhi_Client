@@ -188,6 +188,8 @@ public final class SessionController implements
      *        之前 —— 用户不会听到服务器啰嗦。代价是服务器没机会开口，所以本地
      *        要在**真正挂断那一刻**补一声（见 scheduleIdleAlert），否则体感无声掉线。
      *   关 = 90s 续听，让服务器先说话；那时它的告别语就是提示音（本地一声不播）。
+     *   ★ v1.3.390：本开关「关」的优先级高于 files/idle&lt;N&gt; 自定义时长 ——
+     *     关掉时完全忽略 idleSec，避免「关了自动断开却还按 5s 断开」。
      * ★ 每次装配计时器都**现读文件旗标**，不依赖任何广播 / 进程间时序 ——
      *   这是安卓版根治「UI 改了不生效」的做法。
      */
@@ -209,7 +211,8 @@ public final class SessionController implements
      *        要说话必须重新喊唤醒词（下一次唤醒 = 全新会话）。
      * 语义差别只在 onTtsStop 一处：关掉时**不发 listen start**、不排上行恢复、
      * 不排续听窗口，而是复用 farewellEndTask（等本地播放排空）直接 close 连接。
-     * ★ 与「60s 自动断开」开关不冲突但会盖住它 —— 单轮模式根本走不到续听窗口。
+     * ★ v1.3.390：单轮模式唤醒后若一直不说话，无 TTS 看门狗封顶 5s 即断开，
+     *   不再沿用 90s（体感「一直聆听」）；与「60s 自动断开」开关和 idleSec 无关。
      * ★ 与上面 autoDisconnectOn 同一条纪律：每次现读文件，UI 改完下一轮就生效。
      */
     private boolean continuousOn() {
@@ -222,8 +225,9 @@ public final class SessionController implements
         return true;
     }
 
-    /** v1.3.376：files/idle&lt;N&gt;：自定义空闲断开秒数（1..60），优先级高于 auto_disconnect 开关。
-     *  0 = 没指定。连续对话关掉时本项与开关都不起效（单轮模式说完即下线）。 */
+    /** v1.3.376：files/idle&lt;N&gt;：自定义空闲断开秒数（1..60），仅在 auto_disconnect 开时生效。
+     *  0 = 没指定。★ v1.3.390：「空闲自动断开」关掉时本项被忽略（关的优先级更高）；
+     *  连续对话关掉时本项与开关都不起效（单轮模式说完即下线，唤醒无话 5s 断开）。 */
     public static long filesIdleMs(android.content.Context ctx) {
         try {
             java.io.File[] fs = ctx.getFilesDir().listFiles();
@@ -294,32 +298,39 @@ public final class SessionController implements
     private volatile boolean cueOnDisconnect = false;
 
     /**
-     * 续听窗口取值优先级：files/idle&lt;N&gt; &gt; auto_disconnect 开关(60s) &gt; 默认 90s。
+     * 续听 / 无 TTS 看门狗窗口取值（v1.3.390 定稿）：
+     *   1) 连续对话关（单轮模式）⇒ 5s：唤醒后不说话最多等 5s 即断开，
+     *      解决「一直聆听」；单轮模式 TTS 播完本来就直接下线，该值只管唤醒看门狗。
+     *   2) 「空闲自动断开」关 ⇒ 90s：关开关的优先级高于 files/idle&lt;N&gt; 自定义时长，
+     *      完全忽略 idleSec，由服务器 ~70s 播告别语收尾（本地不补声）。
+     *   3) 「空闲自动断开」开 ⇒ files/idle&lt;N&gt;(1..60s) &gt; 默认 60s。
      * 顺手做两件事：同步 listenIdleMs 让日志/其它读它的地方口径一致；把 ws 侧那套
      * 独立空闲计时器拉到 24h 停掉，免得两组计时器（这里 vs XiaoZhiWs.idleCloseTask）
      * 互相打架提前把连接掐了。
      */
     private long idleWindowMs() {
-        long f = filesIdleMs();
-        boolean on = autoDisconnectOn();
-        // v1.3.376：连续对话关（单轮模式）时，空闲断开开关与自定义秒数都不起效
+        long v;
+        String why;
         if (!continuousOn()) {
-            long v0 = 90000L;
-            listenIdleMs = v0;
-            if (ws != null) {
-                ws.setIdleCloseDelayMs(24L * 3600L * 1000L);
-            }
-            return v0;
+            // v1.3.390：单轮模式唤醒后无人说话 ⇒ 5s 封顶，不再挂 90s
+            v = 5000L;
+            why = "one-shot(连续对话关) 唤醒无话 5s 封顶";
+        } else if (!autoDisconnectOn()) {
+            // v1.3.390：关掉空闲自动断开优先于自定义时长 ⇒ 忽略 files/idle<N>
+            v = 90000L;
+            why = "autoDisconnect=off(忽略 idleSec)，由服务器播告别语";
+        } else {
+            long f = filesIdleMs();
+            v = f > 0L ? f : 60000L;
+            why = "auto_disconnect=on filesIdle=" + (f > 0L ? (f / 1000L) + "s" : "none");
         }
-        long v = f > 0L ? f : (on ? 60000L : 90000L);
         listenIdleMs = v;
         if (ws != null) {
             ws.setIdleCloseDelayMs(24L * 3600L * 1000L);
         }
         if (v != lastWinMs) {
             lastWinMs = v;
-            SessionLog.i("idle window=" + (v / 1000L) + "s (auto_disconnect=" + on
-                    + " filesIdle=" + (f > 0L ? (f / 1000L) + "s" : "none") + ")");
+            SessionLog.i("idle window=" + (v / 1000L) + "s (" + why + ")");
         }
         return v;
     }
@@ -2934,9 +2945,10 @@ public final class SessionController implements
 
     /**
      * v1.3.389：唤醒/握手后的无 TTS 看门狗与「空闲断开时间」一致 —— 统一走
-     * {@link #idleWindowMs()}（files/idle&lt;N&gt; &gt; auto_disconnect 开关 60s &gt; 默认 90s，
-     * 单轮模式 90s），不再固定 25s。用户设 idleSec=5s 时实测唤醒不说话 ~23s 才断开
-     * （25s 看门狗减去握手耗时），与 TTS 后的 5s 空闲断开不一致；现在两条路径同口径。
+     * {@link #idleWindowMs()}，不再固定 25s。用户设 idleSec=5s 时实测唤醒不说话
+     * ~23s 才断开（25s 看门狗减去握手耗时），与 TTS 后的 5s 空闲断开不一致。
+     * v1.3.390：{@link #idleWindowMs()} 口径调整为「单轮模式 5s 封顶；
+     * 空闲自动断开关 ⇒ 90s 且忽略 idleSec；开 ⇒ files/idle&lt;N&gt; &gt; 60s」。
      */
     private void armNoTtsWatchdog() {
         armNoTtsWatchdog(idleWindowMs());

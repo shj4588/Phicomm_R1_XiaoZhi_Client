@@ -38,7 +38,7 @@ public final class XzBootstrap {
      *     release 一定是某个测试版「验收通过」后的快照，改动内容写在发布目录 readme。
      * ⇒ 看到 1.3.x = 试验中；看到 2.0.x = 正式发布。别把两者混着递增。
      */
-    public static final String VERSION = "1.3.389";    // ★ v1.3.389：唤醒/握手看门狗与空闲断开时间一致
+    public static final String VERSION = "1.3.391";    // ★ v1.3.391：语音点播起播保护（防 PREPARING pause -38 摧毁队列）
 
     private static final AtomicBoolean booted = new AtomicBoolean(false);
     private static final AtomicBoolean ttsAttemptDone = new AtomicBoolean(true);

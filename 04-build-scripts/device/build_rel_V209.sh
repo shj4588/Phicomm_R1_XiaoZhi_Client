@@ -2,7 +2,7 @@
 # =============================================================================
 #  jp2 RELEASE V2.0.9R2 —— 与测试版(1.3.x)分开的第二条版本序列。
 #
-#  基线 = 测试版 v1.3.389，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-02）：
+#  基线 = 测试版 v1.3.391，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-02）：
 #
 #   一、唤醒词自定义 + 空闲断开（v1.3.376）
 #    · USC_KWS_ONLY：唤醒词真源 files/wake_word.txt，NativeANTEngine.updateWakeupWord
@@ -30,11 +30,16 @@
 #    · 电台列表=自定义名单（纯手动）：index.json 自带电台不再自动并入顶掉自定义列表
 #    · 新装设备自定义音乐库开关默认关（files/my_music_init 标记区分新装/升级）
 #
-#   六、V2.0.9R2 修订（v1.3.387-389，2027-01-02）
+#   六、V2.0.9R2 修订（v1.3.387-391，2027-01-02）
 #    · 387/388：手动暂停（网页 usr_pause / 实体键 / 语音 pause|stop）永不自动恢复；
 #      只有「音乐为小智让路」暂停才接回；让路后 5s 无 TTS 首帧直接接回
 #    · 389：唤醒/握手后的无 TTS 看门狗与空闲断开时间 idleWindowMs() 一致，
 #      不再固定 25s（用户设 idleSec=5 时约 23s 才断开的问题）
+#    · 390：连续对话关（单轮）⇒ 唤醒无话最长 5s 超时断开；空闲自动断开关关 ⇒
+#      90s 且使「空闲断开时长 files/idle<N>」失效（关开关优先于时长设置）
+#    · 391：语音点播起播保护 —— 推新队列 2500ms 保护窗内不下发 pause（防
+#      MediaPlayer PREPARING 态 pause 触发 error(-38) 摧毁队列）；补踢等待 TTS
+#      静音续播尾流让出，不再误判「已在出声」
 #
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
@@ -2706,6 +2711,24 @@ chk('MusicResume', _mr387, 'v1.3.388 旧判据已替换', 'boolean fresh = music
 _sc389 = open('v2src/cn/workbuddy/r1client/SessionController.java', encoding='utf-8', errors='replace').read()
 chk('SessionController', _sc389, 'v1.3.389 唤醒看门狗注释', 'v1.3.389：唤醒/握手后的无 TTS 看门狗与「空闲断开时间」一致')
 chkNo('SessionController', _sc389, 'v1.3.389 不再固定 25s', 'armNoTtsWatchdog(NO_TTS_TIMEOUT_MS);')
+# ---- v1.3.390：单轮唤醒无话 5s 封顶 + 空闲自动断开关优先于 idleSec ----
+_sc390 = open('v2src/cn/workbuddy/r1client/SessionController.java', encoding='utf-8', errors='replace').read()
+chk('SessionController', _sc390, 'v1.3.390 单轮 5s 封顶', 'v = 5000L;')
+chk('SessionController', _sc390, 'v1.3.390 关开关忽略 idleSec', 'autoDisconnect=off(忽略 idleSec)')
+chkNo('SessionController', _sc390, 'v1.3.390 不再单轮 90s', 'long v0 = 90000L;')
+chkNo('SessionController', _sc390, 'v1.3.390 不再 idleSec 盖开关', 'f > 0L ? f : (on ? 60000L : 90000L)')
+_wc390 = open('v2src/cn/workbuddy/r1client/WebConsole.java', encoding='utf-8', errors='replace').read()
+chk('WebConsole', _wc390, 'v1.3.390 开关提示同步', '且忽略「空闲断开时长」')
+# ---- v1.3.391：语音点播起播保护（PREPARING 态 pause -38）+ 补踢排除 TTS 静音尾流 ----
+_pb391 = open('v2src/cn/workbuddy/r1client/PlayerBridge.java', encoding='utf-8', errors='replace').read()
+_mr391 = open('v2src/cn/workbuddy/r1client/MusicResume.java', encoding='utf-8', errors='replace').read()
+_tp391 = open('v2src/cn/workbuddy/r1client/TtsPlayer.java', encoding='utf-8', errors='replace').read()
+chk('PlayerBridge', _pb391, 'v1.3.391 起播保护窗字段', 'pendingStartTs')
+chk('PlayerBridge', _pb391, 'v1.3.391 推队列开保护窗', 'if (subType == 1) {')
+chk('PlayerBridge', _pb391, 'v1.3.391 pauseMusic 跳过', 'music pauseMusic skip: 新队列推送后')
+chk('PlayerBridge', _pb391, 'v1.3.391 kick 排除 TTS 尾流', 'MusicResume.ttsStreamOccupied()')
+chk('MusicResume', _mr391, 'v1.3.391 暴露 TTS 流占用', 'public static boolean ttsStreamOccupied()')
+chk('TtsPlayer', _tp391, 'v1.3.391 流占用判据', 'public boolean isStreamOccupied()')
 raise SystemExit(0 if ok else 1)
 PCHECK2
 if [ $? -ne 0 ]; then echo "自检未通过，终止"; exit 1; fi
@@ -2771,6 +2794,7 @@ print('  源码树 VERSION 已还原为测试序列')
 RSTEOF
 
 echo "RELEASE DONE: XiaoZhi_Unisound_V2.0.9R2.apk"
-echo "  R2 新增：手动暂停永不自动恢复、让路 5s 无 TTS 提前接回、唤醒看门狗与空闲断开一致"
+echo "  R2 新增：手动暂停永不自动恢复、5s 提前接回、唤醒看门狗同空闲、单轮 5s 封顶、"
+echo "  空闲自动断开关优先、语音点播起播保护（防 -38 摧毁队列）"
 echo "  V2.0.9 原有：唤醒词自定义+空闲断开、m3u8 代理、配网热点、自定义 MAC、"
 echo "  独立电台 JSON + 新装音乐库默认关"

@@ -754,6 +754,14 @@ public final class PlayerBridge {
                             Integer.valueOf(arg2), p);
             Log.i(TAG, "msg sent subType=" + subType + " arg2=" + arg2
                     + (json == null ? "" : (" len=" + json.length())));
+            // v1.3.391：推队列(1) 开「起播保护窗」，第一条 play(3) 关掉 ——
+            // 窗口内禁止 pause(2)，防原厂 MultiMediaPlayer 在 MEDIA_PREPARING 态
+            // 抛 MediaPlayer(-38,0) 把刚推的整条队列判死。
+            if (subType == 1) {
+                pendingStartTs = System.currentTimeMillis();
+            } else if (subType == 3) {
+                pendingStartTs = 0L;
+            }
             return true;
         } catch (Throwable t) {
             Log.w(TAG, "msg send subType=" + subType + ": " + t);
@@ -895,6 +903,14 @@ public final class PlayerBridge {
                     SessionLog.i("kick play (" + why + ") #" + (i + 1) + ": "
                             + (ok ? "sent" : "msgcenter FAIL"));
                     // ★ 起播成功就别再补：每补一脚都要重开一次声卡。
+                    // v1.3.391：TTS 静音续播期（hold-silence）AudioTrack 仍占着
+                    // STREAM_MUSIC，isMusicActive() 会把 TTS 尾流误认成音乐已在出声
+                    // ⇒ 先等 TTS 流真让出（上限 5s）再判，免得少补一脚导致列表不播。
+                    long tw = System.currentTimeMillis();
+                    while (MusicResume.ttsStreamOccupied()
+                            && System.currentTimeMillis() - tw < 5000L) {
+                        sleepQuiet(200);
+                    }
                     if (musicActiveWithin(1200)) {
                         SessionLog.i("kick play (" + why + "): #" + (i + 1)
                                 + " 后已在出声 ⇒ 停止补踢（避免重开声卡见底）");
@@ -2088,6 +2104,18 @@ public final class PlayerBridge {
           手动跳集/重播时 216+ 还排在后面，prev 不是队尾；
        ③（在 tailKickWatch 里）书名必须能在「我的节目」精确命中且带 albumId。 */
     public static volatile long lastPushTs = 0;
+
+    /**
+     * v1.3.391：刚推队列（subType=1）、还没下发第一条 play（subType=3）的时刻；
+     * {@code 0} = 不在起播窗口。此间原厂 player 还在 {@code MEDIA_PREPARING}，
+     * 收到 pause（subType=2）会抛 {@code error(-38,0)} → {@code stopCurrentPlayer}
+     * → {@code STATUS_IDLE / OnlinePlayer:null}，整条新队列直接作废（实锤：
+     * 14:52:35 语音「继续听凡人修仙传」推 49 首后，14:52:36.685 TTS 首帧的 pause
+     * 撞在 PREPARING 上 ⇒ 列表出来了却没播）。窗口上限 {@value #STARTUP_PAUSE_GUARD_MS}，
+     * 或第一条 play 一到即解除。
+     */
+    private static volatile long pendingStartTs = 0L;
+    private static final long STARTUP_PAUSE_GUARD_MS = 2500L;
 
     /** 30s 窗口内我们自己推过队列吗（tail-kick 避开用户手动点播）。 */
     public static boolean recentPushMs(long windowMs) {
@@ -5445,7 +5473,32 @@ public final class PlayerBridge {
      * 用途 = TTS 与音乐互斥（Web「小智说话时暂停音乐」）：小智每轮开口前让路，
      * 说完由 {@link MusicResume} 接回。没在播时发这条是空转，无害。
      */
+    /**
+     * v1.3.391：新推队列后的起播保护窗内禁止下发 pause（subType=2）——
+     * 原厂 player 此时还在 MEDIA_PREPARING，收到 pause 抛 {@code error(-38,0)}
+     * ⇒ {@code stopCurrentPlayer} 把整条新队列判死。第一条 play(3) 一到即解除。
+     */
+    private static boolean inStartupPauseGuard() {
+        long pt = pendingStartTs;
+        if (pt <= 0L) {
+            return false;
+        }
+        long since = System.currentTimeMillis() - pt;
+        if (since >= 0L && since < STARTUP_PAUSE_GUARD_MS) {
+            SessionLog.i("music pauseMusic skip: 新队列推送后 " + since
+                    + "ms 仍在 PREPARING/未起播 ⇒ 不发 pause（防 MediaPlayer -38 摧毁队列）");
+            return true;
+        }
+        pendingStartTs = 0L;
+        return false;
+    }
+
     public static boolean pauseMusic() {
+        // 返回 true 让 MusicResume 照常记让路账（TTS 说完由它发 play 接回），
+        // 只是不下发那条会撞 -38 的 subType=2。
+        if (inStartupPauseGuard()) {
+            return true;
+        }
         boolean ok = msg(2, null);
         if (ok) {
             noteStopped();          // v1.3.136：写盘（让路暂停也是真暂停）
@@ -8406,6 +8459,9 @@ public final class PlayerBridge {
                 return "OK 继续播放";
             }
             if ("pause".equals(op)) {
+                if (inStartupPauseGuard()) {
+                    return "OK 已暂停（起播保护窗内跳过 pause，防 -38）";
+                }
                 if (msg(2, null)) {
                     return "OK 已暂停";
                 }

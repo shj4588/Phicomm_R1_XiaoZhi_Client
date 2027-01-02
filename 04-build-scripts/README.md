@@ -40,8 +40,10 @@
 
 ## ★ V2.0.9R2 修订（2027-01-02）
 
-直接在 V2.0.9 分支同步测试线 `v1.3.387-389` 的 device 源码：
+直接在 V2.0.9 分支同步到测试线 `v1.3.391` / `pl-1.6.221`：
 手动暂停永不自动恢复、让路 5s 无 TTS 提前接回、唤醒/握手看门狗与 `idleWindowMs()` 一致；
+关闭连续对话单轮唤醒 5s 封顶、空闲自动断开关优先于空闲断开时长（8080 空闲项两级置灰）；
+语音点播起播保护（推队列 2.5s 保护窗内不下发 pause，防 MediaPlayer -38 摧毁队列）+ 补踢排除 TTS 静音尾流。
 两侧 `_gen_rel_v209.py` / `build_rel_V209.sh` 注入 `2.0.9R2` 与 `pl-2.0.9R2`，源码树仍停在测试序列。
 
 ## 两条版本序列
@@ -53,8 +55,8 @@
 
 发布线的脚本是**生成**出来的：`_gen_rel_v209.py` 读当前测试线脚本，把产物名换掉，
 并在 `javac` 之前临时把源码里的版本串改成 `2.0.9` / `pl-2.0.9`，构建结束后立刻还原。
-**源码树永远停在测试序列**（本包里 `XzBootstrap.VERSION = 1.3.389`、
-`Boot.VER = pl-1.6.220`），两条线不会串。
+**源码树永远停在测试序列**（本包里 `XzBootstrap.VERSION = 1.3.391`、
+`Boot.VER = pl-1.6.221`），两条线不会串。
 
 > 自 v1.3.323 起，测试线脚本的版本自检改成**从源码动态读取**，所以升级版本号不会再把
 > 构建卡在「自检 MISSING」上；release 脚本也一并继承了这一点。
@@ -113,7 +115,7 @@ mv plsrc/cn/workbuddy/r1web/Ui.java Ui.java.locked && bash build_rel_V209.sh
 | 歌词手动匹配（device） | `device/v2src/.../PlayerBridge.java`、`WebConsole.java` | `lyricOf`（统一取词 + 缓存）、`lyricListJson`（并发取词回行数 + 开头两行预览 / 落雪搜歌）、`lyricPickJson`（落盘 `files/lrc_picks.json`）、`lyricClearJson`；`lyricJson` 开头先查手动绑定 ⇒ 人工优先自动；`WebConsole /api/lrc` 按 `cand/q/pick/clear` 分派 |
 | 歌词参数透传 / 书单分页 | `player/plsrc/.../WebSrv.java` | `/api/lrc` 透传 `cand/q/pick/clear`（候选 25s，其余 12s）；`/api/abl/books` 透传 page/size、result 回 `page/total/hasMore`（`sAblPage/sAblTotal/sAblHasMore`） |
 | 页面（书单 / 音乐源 / 序号 / 歌词弹层） | `player/ui/player.html`、`player/plsrc/.../Ui.java`、`player/ui/gen_java.py` | `ABLB_PAGE/ABL_SIZE=60` + `ablGoto()` + 分页条（`ABL_PAGE` 已被集表占用）；音乐源改可编辑行列表 `idxRows`（行尾 N 曲 / M 台 + × + 添加/恢复），`idxDirty` + 230px 内部滚动；空词且 `QLIM===0` 不带 `shuffle=1`；曲库结果 `.n` 留空；`lpLrcOpen/lpLrcCand/lpLrcGo/lpLrcRender/lpLrcPick/lpLrcAuto/lpBindLrc` 长按 0.55s 弹层。`Ui.java` 由 `gen_java.py` 从 `player.html` 生成（`CHUNK_BYTES=21800`） |
-| 版本串与构建脚本 | `device/v2src/.../XzBootstrap.java`、`player/plsrc/.../Boot.java`、`build_v205.sh`、`build_pv81.sh`、`_gen_rel_v209.py` | 测试序列 `1.3.389` / `pl-1.6.220`；两条线各自补静态自检；release 生成器在注入 `2.0.9` / `pl-2.0.9` 的同时把自检里的硬编码测试序列版本串同步换掉（注入在自检之前） |
+| 版本串与构建脚本 | `device/v2src/.../XzBootstrap.java`、`player/plsrc/.../Boot.java`、`build_v205.sh`、`build_pv81.sh`、`_gen_rel_v209.py` | 测试序列 `1.3.391` / `pl-1.6.221`；两条线各自补静态自检；release 生成器在注入 `2.0.9` / `pl-2.0.9` 的同时把自检里的硬编码测试序列版本串同步换掉（注入在自检之前） |
 
 V2.0.7 已具备、本版继续沿用的：连续对话开关、媒体让路两级、起播门禁 + 真静音即播、
 停止不丢进度、在线书真时长 / seek、整本集表缓存 / play-first、我的节目整批占位、

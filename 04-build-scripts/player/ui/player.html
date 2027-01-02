@@ -1286,11 +1286,11 @@ body.light.wide .top,body.light.wide .skin-topbar{
         <div class="sw" id="swCt" onclick="tg('swCt','continuous')"></div>
       </div>
       <div class="row sub" id="rowAd">
-        <div><div class="lb">空闲自动断开</div><div class="ds">开 = 60s 主动挂断、本地补一声；关 = 90s 让服务器先播告别语。连续对话关掉时本项置灰且不起效</div></div>
+        <div><div class="lb">空闲自动断开</div><div class="ds">开 = 60s 主动挂断、本地补一声，可用「空闲断开时长」覆盖；关 = 90s 让服务器先播告别语，且忽略「空闲断开时长」。连续对话关掉时本项置灰且不起效（唤醒后不说话 5s 即断开）</div></div>
         <div class="sw" id="swAd" onclick="tg('swAd','autoDisconnect')"></div>
       </div>
       <div class="row sub" id="rowIdleSec">
-        <div><div class="lb">空闲断开时长</div><div class="ds">1~60 秒，优先级高于上方开关；留空 = 跟随开关（60s / 90s）。下轮会话生效</div></div>
+        <div><div class="lb">空闲断开时长</div><div class="ds">1~60 秒，仅在上方「空闲自动断开」开启时生效并覆盖 60s；关掉开关时本项被忽略；留空 = 60s。下轮会话生效</div></div>
         <input type="number" id="inIdleSec" min="1" max="60" placeholder="秒" style="width:82px;flex:none">
       </div>
       <div class="btns" id="rowIdleBtn" style="margin:0 0 10px 14px">
@@ -2760,7 +2760,7 @@ function tg(id, key, quiet) {
   e.className = "sw" + (on ? " on" : "");
   if (key === "alc") applyGainLock(on);
   if (key === "musicPause") pauseLock();   // pl-1.6.164：大项关了 ⇒ 子项置灰
-  if (key === "continuous") continuousLock(); // pl-1.6.172：连续对话关 ⇒ 空闲断开子项置灰
+  if (key === "continuous" || key === "autoDisconnect") idleLock(); // pl-1.6.221：两级父项门禁
   setKV(key, on ? "on" : "off", quiet);
 }
 /* pl-1.6.164：大项「媒体为小智让路」是子项「媒体为本人让路」的门禁 ——
@@ -2773,16 +2773,19 @@ function pauseLock() {
   var psOn = ps.className.indexOf("on") >= 0;
   ps.className = "sw" + (psOn ? " on" : "") + (mpOn ? "" : " lock");
 }
-/* pl-1.6.172：连续对话是「空闲自动断开 / 自定义时长」的父项 —— 关掉后子项置灰不可改，
-   device 侧 idleWindowMs() 也同步短路，单轮模式说完即下线，不走续听窗口。 */
-function continuousLock() {
-  var ct = $("swCt"), on = ct ? ct.className.indexOf("on") >= 0 : true;
-  ["rowAd", "rowIdleSec", "rowIdleBtn"].forEach(function (id) {
+/* pl-1.6.172 / pl-1.6.221：两级父项门禁 —— 连续对话管「空闲自动断开」，
+   「空闲自动断开」再管「空闲断开时长」；与 device 侧 idleWindowMs() 优先级一致：
+   连续对话关 ⇒ 唤醒无话 5s 断开，后两项不起作用；空闲自动断开关 ⇒ 忽略 idleSec。 */
+function idleLock() {
+  var ct = $("swCt"), ctOn = ct ? ct.className.indexOf("on") >= 0 : true;
+  var ad = $("swAd"), adOn = ad ? ad.className.indexOf("on") >= 0 : false;
+  var ra = $("rowAd");
+  if (ra) ra.className = ra.className.replace(/\s*sublock/g, "") + (ctOn ? "" : " sublock");
+  if (ad) ad.className = "sw" + (adOn ? " on" : "") + (ctOn ? "" : " lock");
+  ["rowIdleSec", "rowIdleBtn"].forEach(function (id) {
     var e = $(id);
-    if (e) e.className = e.className.replace(/\s*sublock/g, "") + (on ? "" : " sublock");
+    if (e) e.className = e.className.replace(/\s*sublock/g, "") + ((ctOn && adOn) ? "" : " sublock");
   });
-  var ad = $("swAd");
-  if (ad) ad.className = "sw" + (ad.className.indexOf("on") >= 0 ? " on" : "") + (on ? "" : " lock");
 }
 function saveWake() {
   var v = $("inWake").value.trim();
@@ -5763,7 +5766,7 @@ function load() {
     $("curWake").textContent = a.wakeWord || "默认";
     $("dwWake").textContent = a.wakeWord ? a.wakeWord.split("、")[0] : "小智小智";
     $("inIdleSec").value = a.idleSec ? String(a.idleSec) : "";
-    continuousLock();
+    idleLock();
     setSw("swMp", !!a.musicPause);
     setSw("swPs", !!a.pauseSelf);     // pl-1.6.164：子项 媒体为本人让路
     pauseLock();                      // 大项关 ⇒ 子项置灰
