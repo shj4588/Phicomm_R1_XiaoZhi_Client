@@ -1,8 +1,8 @@
 #!/bin/bash
 # =============================================================================
-#  jp2 RELEASE V2.0.9 —— 与测试版(1.3.x)分开的第二条版本序列。
+#  jp2 RELEASE V2.0.9R2 —— 与测试版(1.3.x)分开的第二条版本序列。
 #
-#  基线 = 测试版 v1.3.386，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-01）：
+#  基线 = 测试版 v1.3.389，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-02）：
 #
 #   一、唤醒词自定义 + 空闲断开（v1.3.376）
 #    · USC_KWS_ONLY：唤醒词真源 files/wake_word.txt，NativeANTEngine.updateWakeupWord
@@ -30,19 +30,25 @@
 #    · 电台列表=自定义名单（纯手动）：index.json 自带电台不再自动并入顶掉自定义列表
 #    · 新装设备自定义音乐库开关默认关（files/my_music_init 标记区分新装/升级）
 #
+#   六、V2.0.9R2 修订（v1.3.387-389，2027-01-02）
+#    · 387/388：手动暂停（网页 usr_pause / 实体键 / 语音 pause|stop）永不自动恢复；
+#      只有「音乐为小智让路」暂停才接回；让路后 5s 无 TTS 首帧直接接回
+#    · 389：唤醒/握手后的无 TTS 看门狗与空闲断开时间 idleWindowMs() 一致，
+#      不再固定 25s（用户设 idleSec=5 时约 23s 才断开的问题）
+#
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
 #  ★ 版本号策略：
-#      release 序列 2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_Unisound_V2.0.9.apk
+#      release 序列 2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_Unisound_V2.0.9R2.apk
 #      测试序列   1.3.x     <- 日常迭代（build_v205.sh 等），只在开发目录流转
-#    本脚本在 javac 之前把 XzBootstrap.VERSION 临时改成 2.0.9，
+#    本脚本在 javac 之前把 XzBootstrap.VERSION 临时改成 2.0.9R2，
 #    janus 构建完立刻还原 —— 源码树永远回到测试序列，两条线不会串。
 # =============================================================================
 # 2026-10-29：★★★ 本机环境拦截「覆盖已存在的文件」（新建文件不受影响，违者进程直接被 SIGTERM）
 #   ⇒ 构建前把所有会被覆盖写的产物/日志/生成物先 mv 进 _stale/，让脚本全程只做「新建」。
 mkdir -p _stale
 __st=$(date +%s)
-for __f in v22sources.txt javac_v166.log r8_v166.log dex_log.txt XiaoZhi_Unisound_V2.0.9.apk \
+for __f in v22sources.txt javac_v166.log r8_v166.log dex_log.txt XiaoZhi_Unisound_V2.0.9R2.apk \
            v22client.jar v22_merged.dex v22out/classes.dex classes.dex \
            v2src/cn/workbuddy/r1client/UiModern.java ui/_js_check.tmp.js ui/_preview.html; do
   if [ -e "$__f" ]; then
@@ -774,7 +780,7 @@ mkdir -p v22classes v22out
 find v2src -name "*.java" > v22sources.txt
 echo "sources: $(wc -l < v22sources.txt)"
 
-echo "== [0.9/6] RELEASE 版本号注入：VERSION -> 2.0.9 =="
+echo "== [0.9/6] RELEASE 版本号注入：VERSION -> 2.0.9R2 =="
 "$PY" - <<'INJEOF'
 import io, os, re
 p = 'v2src/cn/workbuddy/r1client/XzBootstrap.java'
@@ -784,10 +790,10 @@ if os.path.exists('_VERSION_dev.bak'):
 else:
     io.open('_VERSION_dev.bak', 'w', encoding='utf-8', newline='\n').write(src)
 s = re.sub(r'public static final String VERSION = "[^"]*"',
-           'public static final String VERSION = "2.0.9"', src)
-assert 'VERSION = "2.0.9"' in s, 'release 版本注入失败'
+           'public static final String VERSION = "2.0.9R2"', src)
+assert 'VERSION = "2.0.9R2"' in s, 'release 版本注入失败'
 io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
-print('  VERSION -> 2.0.9  (release 序列；测试序列 1.3.x 保留在源码树)')
+print('  VERSION -> 2.0.9R2  (release 序列；测试序列 1.3.x 保留在源码树)')
 INJEOF
 
 echo "== [1/6] javac =="
@@ -2560,7 +2566,7 @@ chk('XiaoZhiWs', xz, 'dismiss 提提示音', '把临时抬高的音量还原')
 
 # ---- v1.3.371：本地曲库按需（light 模式）----
 _pb371 = rd('v2src/cn/workbuddy/r1client/PlayerBridge.java')
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, 'light 请求参数',   'fetchUrl = fetchUrl + "?light=1";')
 chk('PlayerBridge', _pb371, '识别 light 应答',   'o.optInt("light", 0) == 1')
 chk('PlayerBridge', _pb371, '真实本地计数字段', 'sLocalCount = o.optInt("localCount", 0);')
@@ -2575,12 +2581,12 @@ chk('PlayerBridge', _pb371, '状态暴露 light',   'o.put("indexLight", sIndexL
 chkNo('PlayerBridge', _pb371, '随机不再只按内存全表', 'int n = pushSongs("random", randomIdx(cnt));')
 
 # ---- v1.3.372：light 下 Web 曲库搜索现拉 ----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, 'light 搜索现拉本地', 'hits = localFetchPage(key.length() > 0 ? key : null, false);')
 chk('PlayerBridge', _pb371, 'light 搜索分支',    'if (sIndexLight) {')
 
 # ---- v1.3.373：音乐源直接吃 OpenList 分享链接（设备端原生，不经过服务端）----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, '分享链接识别',   'private static boolean isShareUrl(String url)')
 chk('PlayerBridge', _pb371, '分享链接解析',   'private static String[] olParse(String url)')
 chk('PlayerBridge', _pb371, 'fs/list POST',   'private static JSONArray olList(String api, String vpath, String pwd)')
@@ -2592,7 +2598,7 @@ chk('PlayerBridge', _pb371, 'Web 搜索补内存本地段', '把内存里 via �
 chk('PlayerBridge', _pb371, '随机补内存本地段',     'random light: 内存本地段补 ')
 
 # ---- v1.3.374：完整曲库快照自愈（随便听后曲库不被缩小）----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, '曲库快照字段',   'private static final List<String[]> sLibrary')
 chk('PlayerBridge', _pb371, '快照保存',       'private static void saveLibrary(List<String[]> full)')
 chk('PlayerBridge', _pb371, '自愈方法',       'private static void restoreLibraryIfShrunk()')
@@ -2600,7 +2606,7 @@ chk('PlayerBridge', _pb371, 'loadIndex 存档', 'saveLibrary(nt);')
 chk('PlayerBridge', _pb371, '搜索入口自愈',   'restoreLibraryIfShrunk();')
 chk('PlayerBridge', _pb371, '状态暴露快照',   'o.put("library", sLibrary.size());')
 # ---- v1.3.375：歌词手动匹配（长按列全部候选 / 搜索 / 指定 / 恢复自动）----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, '手动绑定文件',        'LRC_PICKS_FILE = "lrc_picks.json"')
 chk('PlayerBridge', _pb371, '绑定读取',            'private static void loadLrcPicks()')
 chk('PlayerBridge', _pb371, '绑定落盘',            'private static void saveLrcPicks()')
@@ -2615,7 +2621,7 @@ _wc = rd('v2src/cn/workbuddy/r1client/WebConsole.java')
 chk('WebConsole', _wc, '歌词路由分派', 'lyricListJson(t, a, q.get("q"))')
 chk('WebConsole', _wc, '指定路由',     'PlayerBridge.lyricPickJson(')
 # ---- v1.3.376：原厂唤醒词入口 + 空闲断开 1~60s（连续对话子项）----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 _vp = rd('v2src/cn/workbuddy/r1client/VoicePower.java')
 chk('VoicePower', _vp, '暴露原厂引擎', 'public static Object engine()')
 _wc = rd('v2src/cn/workbuddy/r1client/WebConsole.java')
@@ -2635,24 +2641,24 @@ chk('SessionController', _sc, '单轮不生效',    'if (!continuousOn())')
 chk('WebConsole', _wc, '空闲秒数路由', 'SessionController.setIdleSec(app, sec)')
 chk('WebConsole', _wc, '状态回显',     'a.put("idleSec"')
 # ---- v1.3.377：m3u8 走 player 本机清单改写代理 ----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, 'm3u8 代理包装', 'http://127.0.0.1:8080/r/m3u8?u=')
 # ---- v1.3.378：队列推送按 Parcel UTF-16 字节预算，防 TransactionTooLargeException ----
 chk('PlayerBridge', _pb371, 'Parcel 预算 600000', 'BINDER_BUDGET = 600000')
 chk('PlayerBridge', _pb371, '按 UTF-16 计字节', 'int blen = 2 * (json.length() + 1);')
 # ---- v1.3.379：音乐源删除/变更立即清库作废 + 过期索引结果丢弃 ----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, '改源立即清库',   'invalidateLibrary();')
 chk('PlayerBridge', _pb371, '快照一并作废',   'private static void invalidateLibrary()')
 chk('PlayerBridge', _pb371, '过期结果丢弃',   'index result stale')
 # ---- v1.3.380：开机网络未就绪时音乐源自动补拉 ----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 chk('PlayerBridge', _pb371, '开机重试调度', 'scheduleBootIndexRetry()')
 chk('PlayerBridge', _pb371, '重试线程',     '"pb-idx-retry"')
 chk('PlayerBridge', _pb371, '代次作废',     'if (gen != idxGen) return;')
 chk('PlayerBridge', _pb371, '手动重载作废旧重试', 'idxGen++;')
 # ---- v1.3.383：长按顶部按键 = 开关配网热点（SoftAP） ----
-chk('XzBootstrap', boot, '版本 2.0.9', 'VERSION = "2.0.9"')
+chk('XzBootstrap', boot, '版本 2.0.9R2', 'VERSION = "2.0.9R2"')
 _kt381 = open('v2src/cn/workbuddy/r1client/TopKey.java', encoding='utf-8', errors='replace').read()
 chk('TopKey', _kt381, 'v1.3.383 长按 device 自足热点', 'Hotspot.toggle(ctx)')
 chk('TopKey', _kt381, 'v1.3.383 只点灯不播语音', 'promptNetLight')
@@ -2688,6 +2694,18 @@ chk('XzBootstrap', _xb385, 'v1.3.386 新装音乐库默认关', 'private static 
 chk('XzBootstrap', _xb385, 'v1.3.386 初始化标记', '"my_music_init"')
 chk('WebConsole', _wc385, 'v1.3.386 电台接口', 'path.equals("/api/radios/import")')
 chk('WebConsole', _wc385, 'v1.3.386 固化音乐库开关', 'writeFile(flag("my_music_init"), "1")')
+# ---- v1.3.388：让路逻辑自洽（开始前暂停不接回 + 5s 无人开口直接接回）----
+_mr387 = open('v2src/cn/workbuddy/r1client/MusicResume.java', encoding='utf-8', errors='replace').read()
+chk('MusicResume', _mr387, 'v1.3.388 让路自有在播追踪', 'private static volatile boolean musicPlaying')
+chk('MusicResume', _mr387, 'v1.3.388 5s 提前接回定时器', 'private static final long YIELD_SILENT_MS = 5000L')
+chk('MusicResume', _mr387, 'v1.3.388 唤醒即停武装', '"wakeup-now".equals(why) && sent')
+chk('MusicResume', _mr387, 'v1.3.388 真开口撤定时器', 'handler().removeCallbacks(YIELD_SILENT_ABORT)')
+chk('MusicResume', _mr387, 'v1.3.388 usr_pause 清追踪', 'musicPlaying = false;   // v1.3.387：用户显式暂停')
+chk('MusicResume', _mr387, 'v1.3.388 旧判据已替换', 'boolean fresh = musicPlaying;')
+# ---- v1.3.389：唤醒/握手无 TTS 看门狗与空闲断开时间一致 ----
+_sc389 = open('v2src/cn/workbuddy/r1client/SessionController.java', encoding='utf-8', errors='replace').read()
+chk('SessionController', _sc389, 'v1.3.389 唤醒看门狗注释', 'v1.3.389：唤醒/握手后的无 TTS 看门狗与「空闲断开时间」一致')
+chkNo('SessionController', _sc389, 'v1.3.389 不再固定 25s', 'armNoTtsWatchdog(NO_TTS_TIMEOUT_MS);')
 raise SystemExit(0 if ok else 1)
 PCHECK2
 if [ $? -ne 0 ]; then echo "自检未通过，终止"; exit 1; fi
@@ -2704,17 +2722,17 @@ import janus_poc
 dex = open('v22_merged.dex', 'rb').read()
 so = open('libr1opus.so', 'rb').read()
 print(f'  dex={len(dex)}B so={len(so)}B prefix={len(dex)+len(so)}B')
-info = janus_poc.build_janus(dex + so, os.environ['APKSHELL'], 'XiaoZhi_Unisound_V2.0.9.apk')
-print('janus:', info, 'size', os.path.getsize('XiaoZhi_Unisound_V2.0.9.apk'))
-r = janus_poc.verify_v1('XiaoZhi_Unisound_V2.0.9.apk', 'XiaoZhi_Unisound_V2.0.9')
+info = janus_poc.build_janus(dex + so, os.environ['APKSHELL'], 'XiaoZhi_Unisound_V2.0.9R2.apk')
+print('janus:', info, 'size', os.path.getsize('XiaoZhi_Unisound_V2.0.9R2.apk'))
+r = janus_poc.verify_v1('XiaoZhi_Unisound_V2.0.9R2.apk', 'XiaoZhi_Unisound_V2.0.9R2')
 janus_poc.show(r)
 assert r['verdict'] == 'PASS', 'v1 verify FAIL'
-d = open('XiaoZhi_Unisound_V2.0.9.apk','rb').read()
+d = open('XiaoZhi_Unisound_V2.0.9R2.apk','rb').read()
 zi = d.find(b'\x50\x4b\x03\x04')
 elfs = [m.start() for m in re.finditer(b'\x7fELF', d[:zi])]
 print(f'  prefix={zi}B, ELF in prefix: {len(elfs)} @{elfs[:3]}')
 assert len(elfs) >= 1, 'NO SO IN PREFIX'
-print('DONE: XiaoZhi_Unisound_V2.0.9.apk')
+print('DONE: XiaoZhi_Unisound_V2.0.9R2.apk')
 PYEOF
 
 # ================= 版本留档（每次构建成功自动存一份，历史版本绝不覆盖） =================
@@ -2722,14 +2740,14 @@ PYEOF
 #       要回退 314 时发现没有存档，只能翻 handover zip 才救回来。
 # 规矩：① 升版本号必须先有存档；② APK 必须按版本号命名；③ 台账 docs/版本台账.md 必须补条目。
 VER=$(sed -n 's/.*VERSION = "\([^"]*\)".*/\1/p' v2src/cn/workbuddy/r1client/XzBootstrap.java | head -1)
-if [ -n "$VER" ] && [ -f XiaoZhi_Unisound_V2.0.9.apk ]; then
+if [ -n "$VER" ] && [ -f XiaoZhi_Unisound_V2.0.9R2.apk ]; then
   APK="release/xiaozhi_Unisound_v${VER}.apk"
   REL="release/$VER"
   if [ -f "$APK" ]; then
     echo "== [留档] $APK 已存在，历史版本不覆盖（本次未归档）=="
   else
     mkdir -p release "$REL"
-    cp -f XiaoZhi_Unisound_V2.0.9.apk "$APK"
+    cp -f XiaoZhi_Unisound_V2.0.9R2.apk "$APK"
     tar czf "$REL/src.tar.gz" v2src build_v205.sh 2>/dev/null || true
     {
       echo "version: $VER"
@@ -2752,6 +2770,7 @@ os.remove('_VERSION_dev.bak')
 print('  源码树 VERSION 已还原为测试序列')
 RSTEOF
 
-echo "RELEASE DONE: XiaoZhi_Unisound_V2.0.9.apk"
-echo "  本版新增：唤醒词自定义+空闲断开、m3u8 代理、长按顶部键开关配网热点、"
-echo "  自定义 MAC 上报、独立电台 JSON（导入/导出/清空/手动下载）+ 新装音乐库默认关"
+echo "RELEASE DONE: XiaoZhi_Unisound_V2.0.9R2.apk"
+echo "  R2 新增：手动暂停永不自动恢复、让路 5s 无 TTS 提前接回、唤醒看门狗与空闲断开一致"
+echo "  V2.0.9 原有：唤醒词自定义+空闲断开、m3u8 代理、配网热点、自定义 MAC、"
+echo "  独立电台 JSON + 新装音乐库默认关"

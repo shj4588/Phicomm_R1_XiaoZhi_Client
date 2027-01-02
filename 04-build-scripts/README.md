@@ -1,6 +1,6 @@
-# 构建源码说明（V2.0.9）
+# 构建源码说明（V2.0.9R2）
 
-这个目录是 V2.0.9 两个安装包**实际构建用的输入**，也是**能独立重建**的：
+这个目录是 V2.0.9R2 两个安装包**实际构建用的输入**，也是**能独立重建**的：
 把工具链放进 `tools/`（或另指 `R1_TOOLS`），`bash build_rel_V209.sh` 就能出同样的 apk。
 怎么准备环境见 **`环境说明.md`**；准备好了先跑 `bash build_check.sh` 自检。
 
@@ -10,7 +10,7 @@
     jdk/  android.jar  r8.jar  smali/
   build_check.sh               ← 构建前自检，缺什么一次说清
   环境说明.md                  ← JDK/SDK/smali 怎么拿，坑在哪
-  device/                      ← 主包 XiaoZhi_Unisound_V2.0.9（寄生在原厂 com.phicomm.speaker.device）
+  device/                      ← 主包 XiaoZhi_Unisound_V2.0.9R2（寄生在原厂 com.phicomm.speaker.device）
     v2src/                     ← 本项目写的注入代码（Java 源码）
     uni_smali/                 ← 原厂 Pandora 的 smali 基线（已打好本项目的钩子）
     ui/                        ← ui.html + gen_java.py（页面 → UiModern.java）
@@ -22,7 +22,7 @@
     build_rel_V209.sh          ← 本发布包的构建脚本（产出 2.0.9）
     _gen_rel_v209.py           ← 由 build_v205.sh 生成上面那份 release 脚本的工具
     janus_poc.py               ← Janus(CVE-2017-13156) 拼包 + v1 签名校验
-  player/                      ← 控制台包 XiaoZhi_EchoService_V2.0.9（寄生在原厂 com.phicomm.speaker.player）
+  player/                      ← 控制台包 XiaoZhi_EchoService_V2.0.9R2（寄生在原厂 com.phicomm.speaker.player）
     plsrc/                     ← 注入代码（Java）
     ui/                        ← 网页前端：player.html（单文件，约 6000 行）+ gen_java.py
     stub/                      ← 编译期桩源码（原厂类的空壳，只给 javac 认类型，不进 dex）
@@ -38,6 +38,12 @@
     EchoService_system.apk     ← 原厂 player 包（Janus 拼包的「尾巴」，1.1 MB）
 ```
 
+## ★ V2.0.9R2 修订（2027-01-02）
+
+直接在 V2.0.9 分支同步测试线 `v1.3.387-389` 的 device 源码：
+手动暂停永不自动恢复、让路 5s 无 TTS 提前接回、唤醒/握手看门狗与 `idleWindowMs()` 一致；
+两侧 `_gen_rel_v209.py` / `build_rel_V209.sh` 注入 `2.0.9R2` 与 `pl-2.0.9R2`，源码树仍停在测试序列。
+
 ## 两条版本序列
 
 | 序列 | 版本号长什么样 | 谁产出 |
@@ -47,7 +53,7 @@
 
 发布线的脚本是**生成**出来的：`_gen_rel_v209.py` 读当前测试线脚本，把产物名换掉，
 并在 `javac` 之前临时把源码里的版本串改成 `2.0.9` / `pl-2.0.9`，构建结束后立刻还原。
-**源码树永远停在测试序列**（本包里 `XzBootstrap.VERSION = 1.3.375`、
+**源码树永远停在测试序列**（本包里 `XzBootstrap.VERSION = 1.3.389`、
 `Boot.VER = pl-1.6.220`），两条线不会串。
 
 > 自 v1.3.323 起，测试线脚本的版本自检改成**从源码动态读取**，所以升级版本号不会再把
@@ -74,10 +80,10 @@
 ## 怎么重建
 
 ```bash
-# device：产出 XiaoZhi_Unisound_V2.0.9.apk（Janus 前置 dex + 原厂壳）
+# device：产出 XiaoZhi_Unisound_V2.0.9R2R2.apk（Janus 前置 dex + 原厂壳）
 cd 04-build-scripts/device && bash build_rel_V209.sh
 
-# player：产出 XiaoZhi_EchoService_V2.0.9.apk
+# player：产出 XiaoZhi_EchoService_V2.0.9R2R2.apk
 cd 04-build-scripts/player && bash build_rel_V209.sh
 ```
 
@@ -107,7 +113,7 @@ mv plsrc/cn/workbuddy/r1web/Ui.java Ui.java.locked && bash build_rel_V209.sh
 | 歌词手动匹配（device） | `device/v2src/.../PlayerBridge.java`、`WebConsole.java` | `lyricOf`（统一取词 + 缓存）、`lyricListJson`（并发取词回行数 + 开头两行预览 / 落雪搜歌）、`lyricPickJson`（落盘 `files/lrc_picks.json`）、`lyricClearJson`；`lyricJson` 开头先查手动绑定 ⇒ 人工优先自动；`WebConsole /api/lrc` 按 `cand/q/pick/clear` 分派 |
 | 歌词参数透传 / 书单分页 | `player/plsrc/.../WebSrv.java` | `/api/lrc` 透传 `cand/q/pick/clear`（候选 25s，其余 12s）；`/api/abl/books` 透传 page/size、result 回 `page/total/hasMore`（`sAblPage/sAblTotal/sAblHasMore`） |
 | 页面（书单 / 音乐源 / 序号 / 歌词弹层） | `player/ui/player.html`、`player/plsrc/.../Ui.java`、`player/ui/gen_java.py` | `ABLB_PAGE/ABL_SIZE=60` + `ablGoto()` + 分页条（`ABL_PAGE` 已被集表占用）；音乐源改可编辑行列表 `idxRows`（行尾 N 曲 / M 台 + × + 添加/恢复），`idxDirty` + 230px 内部滚动；空词且 `QLIM===0` 不带 `shuffle=1`；曲库结果 `.n` 留空；`lpLrcOpen/lpLrcCand/lpLrcGo/lpLrcRender/lpLrcPick/lpLrcAuto/lpBindLrc` 长按 0.55s 弹层。`Ui.java` 由 `gen_java.py` 从 `player.html` 生成（`CHUNK_BYTES=21800`） |
-| 版本串与构建脚本 | `device/v2src/.../XzBootstrap.java`、`player/plsrc/.../Boot.java`、`build_v205.sh`、`build_pv81.sh`、`_gen_rel_v209.py` | 测试序列 `1.3.375` / `pl-1.6.220`；两条线各自补静态自检；release 生成器在注入 `2.0.9` / `pl-2.0.9` 的同时把自检里的硬编码测试序列版本串同步换掉（注入在自检之前） |
+| 版本串与构建脚本 | `device/v2src/.../XzBootstrap.java`、`player/plsrc/.../Boot.java`、`build_v205.sh`、`build_pv81.sh`、`_gen_rel_v209.py` | 测试序列 `1.3.389` / `pl-1.6.220`；两条线各自补静态自检；release 生成器在注入 `2.0.9` / `pl-2.0.9` 的同时把自检里的硬编码测试序列版本串同步换掉（注入在自检之前） |
 
 V2.0.7 已具备、本版继续沿用的：连续对话开关、媒体让路两级、起播门禁 + 真静音即播、
 停止不丢进度、在线书真时长 / seek、整本集表缓存 / play-first、我的节目整批占位、

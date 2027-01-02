@@ -5,12 +5,12 @@
 与 _gen_rel_v208.py 同构，只改五处：
   1. 头部说明：基线换成 pl-1.6.220（2027-01-01 测试线末端）；
   2. 中间产物编号 V: pv81 -> pv209；
-  3. 产物名 xiaozhi_EchoService_pv81.apk -> XiaoZhi_EchoService_V2.0.9.apk；
-  4. javac 之前把 Boot.VER 注入成 pl-2.0.9，构建完立刻还原源码树；
+  3. 产物名 xiaozhi_EchoService_pv81.apk -> XiaoZhi_EchoService_V2.0.9R2.apk；
+  4. javac 之前把 Boot.VER 注入成 pl-2.0.9R2，构建完立刻还原源码树；
   5. ★ 静态自检里 2 处硬编码 Boot.java 版本串（单引号/双引号 label 各一）
-     同步改成 pl-2.0.9（注入在自检之前，不换会挂）。
+     同步改成 pl-2.0.9R2（注入在自检之前，不换会挂）。
 
-★ 2027-01-01：V2.0.9（基线 pl-1.6.220），相对 V2.0.8（pl-1.6.171）新增：
+★ 2027-01-01：V2.0.9R2（基线 pl-1.6.220），相对 V2.0.8（pl-1.6.171）新增：
   Web 皮肤系统（日夜/宽屏/6 预设配色/弹层成对实色/全局细滚动条）、WiFi 配网 +
   长按热点引导、自定义上报 MAC UI、/api/ver 版本秒出、电台卡片
   （导出/导入/清空列表/清除筛选/全部导入播放列表/从媒体库下载列表）。
@@ -21,7 +21,7 @@ s = io.open('build_pv81.sh', encoding='utf-8').read()
 
 HEAD = """#!/bin/bash
 # =============================================================================
-#  jp2-player RELEASE V2.0.9 —— 与测试版(pl-1.6.x)分开的第二条版本序列。
+#  jp2-player RELEASE V2.0.9R2 —— 与测试版(pl-1.6.x)分开的第二条版本序列。
 #
 #  基线 = 测试版 pl-1.6.220，相对 V2.0.8（pl-1.6.171）的变化（2026-12-13 ~ 2027-01-01）：
 #    · Web 皮肤系统（pl-1.6.172~206）：日/夜切换 + 宽屏玻璃布局（≥901px 自动，⤢/⤡ 手动）
@@ -36,9 +36,9 @@ HEAD = """#!/bin/bash
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
 #  ★ 版本号策略：
-#      release 序列 pl-2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_EchoService_V2.0.9.apk
+#      release 序列 pl-2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_EchoService_V2.0.9R2.apk
 #      测试序列   pl-1.6.x     <- 日常迭代（build_pv81.sh 等），只在开发目录流转
-#    本脚本在 javac 之前把 Boot.VER 临时改成 pl-2.0.9，
+#    本脚本在 javac 之前把 Boot.VER 临时改成 pl-2.0.9R2，
 #    d8 构建完立刻还原 —— 源码树永远回到测试序列，两条线不会串。
 # =============================================================================
 """
@@ -53,7 +53,7 @@ s = s.replace('V=pv81\n', 'V=pv209\n', 1)
 
 # 2) 产物名
 old_out = 'OUT="xiaozhi_EchoService_$V.apk"'
-new_out = 'OUT="XiaoZhi_EchoService_V2.0.9.apk"'
+new_out = 'OUT="XiaoZhi_EchoService_V2.0.9R2.apk"'
 assert old_out in s, 'OUT anchor'
 s = s.replace(old_out, new_out, 1)
 
@@ -62,7 +62,7 @@ MARK = 'echo "=========== [1/8] 静态自检 ==========="'
 assert MARK in s, 'javac anchor'
 BS = chr(92) + 'n'
 INJ = (
-    'echo "=========== [0.5/8] RELEASE 版本号注入：VER -> pl-2.0.9 ==========="\n'
+    'echo "=========== [0.5/8] RELEASE 版本号注入：VER -> pl-2.0.9R2 ==========="\n'
     '"$PY" - <<\'INJEOF\'\n'
     'import io, os, re\n'
     'p = \'plsrc/cn/workbuddy/r1web/Boot.java\'\n'
@@ -72,19 +72,19 @@ INJ = (
     'else:\n'
     "    io.open('_VER_dev.bak', 'w', encoding='utf-8', newline='" + BS + "').write(src)\n"
     's = re.sub(r\'public static final String VER = "[^"]*"\',\n'
-    '           \'public static final String VER = "pl-2.0.9"\', src)\n'
-    'assert \'VER = "pl-2.0.9"\' in s, \'release 版本注入失败\'\n'
+    '           \'public static final String VER = "pl-2.0.9R2"\', src)\n'
+    'assert \'VER = "pl-2.0.9R2"\' in s, \'release 版本注入失败\'\n'
     "io.open(p, 'w', encoding='utf-8', newline='" + BS + "').write(s)\n"
-    'print("  VER -> pl-2.0.9  (release 序列；测试序列 pl-1.6.x 保留在源码树)")\n'
+    'print("  VER -> pl-2.0.9R2  (release 序列；测试序列 pl-1.6.x 保留在源码树)")\n'
     'INJEOF\n\n'
 )
 s = s.replace(MARK, INJ + MARK, 1)
 
 # 4) ★ 注入在静态自检之前：自检里硬编码的测试序列版本串必须同步换掉（两处 label 引号不同）
 OLD1 = "'版本 pl-1.6.220' 'VER = \"pl-1.6.220\"'"
-NEW1 = "'版本 pl-2.0.9' 'VER = \"pl-2.0.9\"'"
+NEW1 = "'版本 pl-2.0.9R2' 'VER = \"pl-2.0.9R2\"'"
 OLD2 = '"版本 pl-1.6.220" \'VER = "pl-1.6.220"\''
-NEW2 = '"版本 pl-2.0.9" \'VER = "pl-2.0.9"\''
+NEW2 = '"版本 pl-2.0.9R2" \'VER = "pl-2.0.9R2"\''
 c1, c2 = s.count(OLD1), s.count(OLD2)
 assert (c1, c2) == (1, 1), '自检版本串处数 (%d,%d)' % (c1, c2)
 s = s.replace(OLD1, NEW1).replace(OLD2, NEW2)
@@ -100,7 +100,7 @@ s = s.rstrip('\n') + (
     'os.remove(\'_VER_dev.bak\')\n'
     'print("  源码树 VER 已还原为测试序列")\n'
     'RSTEOF\n\n'
-    'echo "RELEASE DONE: XiaoZhi_EchoService_V2.0.9.apk"\n'
+    'echo "RELEASE DONE: XiaoZhi_EchoService_V2.0.9R2.apk"\n'
     'echo "  本版新增：Web 皮肤系统（日夜/宽屏/配色/弹层/滚动条）、WiFi 配网+长按热点、"\n'
     'echo "  自定义上报 MAC、版本秒出、电台卡片（导入导出/清空/从媒体库下载）"\n'
 )

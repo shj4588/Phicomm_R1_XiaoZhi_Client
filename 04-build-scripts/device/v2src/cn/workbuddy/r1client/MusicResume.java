@@ -171,6 +171,39 @@ public final class MusicResume {
     private static volatile boolean selfPaused = false;
     /** 原厂欠着一笔"恢复播放"（doInterrupt → pause + shouldResume=true） */
     private static volatile boolean pending = false;
+
+    /**
+     * v1.3.387：本类自己追踪「对话开始前音乐是不是真在播」。
+     * 不复用 {@code PlayerBridge.isSoftPlayingFresh()} —— 那个软状态只在经过
+     * PlayerBridge 的起播/停播时更新，网页/实体键显式暂停（usr_pause）不会清它，
+     * 于是下一轮唤醒 {@code clearStaleUserPause} 会把「用户已暂停」误判成过期，
+     * 记一笔恢复账，对话结束把暂停的音乐又接回来。所有让路/恢复/显式起停入口
+     * 都汇总在本类，这个布尔才是最贴近用户耳朵的判据。
+     */
+    private static volatile boolean musicPlaying = false;
+
+    /** v1.3.387：让路暂停后小智迟迟没开口的接回时限（用户「不该出现 26 秒的等待」）。 */
+    private static final long YIELD_SILENT_MS = 5000L;
+
+    /** v1.3.387：让路后 YIELD_SILENT_MS 内没有服务器 TTS 首帧 ⇒ 判误唤醒/空对话，
+     *  直接接回音乐，不等会话侧无 TTS 看门狗（与空闲断开时间一致）。纯让路模块内部逻辑，
+     *  不动全局空闲断开设置。真开口时由 onTtsAudioStart 撤掉；会话收尾时
+     *  fired=true 让 onTurnEnded 跳过，不会重复起播。 */
+    private static final Runnable YIELD_SILENT_ABORT = new Runnable() {
+        @Override
+        public void run() {
+            if (!enabled || !pending || userPaused || fired) {
+                return;
+            }
+            pending = false;
+            fired = true;
+            boolean ok = PlayerBridge.resumeMusic();
+            musicPlaying = ok;
+            Log.i(TAG, "yield silent abort -> " + (ok ? "sent" : "FAIL"));
+            SessionLog.i("music yield silent abort: 让路后 " + (YIELD_SILENT_MS / 1000L)
+                    + "s 内小智没开口（误唤醒/无人说话）⇒ 直接接回音乐，不等会话空闲断开");
+        }
+    };
     /** 用户本轮明确说过「暂停 / 停止」⇒ 永不自动恢复 */
     private static volatile boolean userPaused = false;
     /** 本轮已执行过恢复，防重复 */
@@ -296,6 +329,7 @@ public final class MusicResume {
             fired = true;
             pending = false;
             boolean ok = PlayerBridge.resumeMusic();
+            musicPlaying = ok;   // v1.3.387
             Log.i(TAG, "auto-resume -> " + (ok ? "sent" : "FAIL"));
             SessionLog.i("music auto-resume (小智说完话，接回唤醒时被暂停的播放): "
                     + (ok ? "sent" : "msgcenter FAIL"));
@@ -463,8 +497,10 @@ public final class MusicResume {
             //      之后那句 resume 把几分钟前的上一曲凭空拽回来。
             //      这种轮次只信 fresh（本进程真的 dispatch 过播放）。
             //   ② 媒体真的在播 —— fresh（我们起的）或唤醒瞬间 isMusicActive（原厂/DLNA 起的）。
-            boolean fresh = PlayerBridge.isSoftPlayingFresh();
-            boolean mediaActive = KwsEngine.ttsPlaying ? false : PlayerBridge.isMusicActive();
+            // v1.3.387：fresh 改用本类追踪的真在播（网页显式暂停不会残留）
+            boolean fresh = musicPlaying;
+            boolean mediaActive = KwsEngine.ttsPlaying ? false
+                    : (musicPlaying || PlayerBridge.isMusicActive());
             if (mediaActive || fresh) {
                 cancelDefer();
                 boolean ok = PlayerBridge.pauseMusic();
@@ -590,6 +626,7 @@ public final class MusicResume {
                     + "不是小智说话）⇒ 不让路，音乐继续播");
             return;
         }
+        handler().removeCallbacks(YIELD_SILENT_ABORT);   // v1.3.387：小智真开口，取消提前接回
         boolean wakeupYield = deferPending;
         // v1.3.137：唤醒瞬间采的真状态（TTS 还没起来时的结论，可信）
         boolean musicActive = deferMusicActive;
@@ -605,7 +642,7 @@ public final class MusicResume {
         }
         // v1.3.143：判据改用 fresh（本进程内真播过），**不认**重启恢复的过期 softPlaying ——
         // 那条会「没在播也暂停、说完再把上一曲拽回来」。真状态看唤醒瞬间采的 musicActive。
-        boolean fresh = PlayerBridge.isSoftPlayingFresh();
+        boolean fresh = musicPlaying;   // v1.3.387
         if (wakeupYield) {
             if (fresh || yieldTrusted || musicActive) {
                 boolean ok = PlayerBridge.pauseMusic();
@@ -710,6 +747,13 @@ public final class MusicResume {
         }
         pending = true;
         fired = false;
+        musicPlaying = false;   // v1.3.387：让路确实把音乐停下了
+        // v1.3.387：只有「对话开始前就暂停」这条路径才需要提前接回兜底；
+        //   小智已开口才停的那两条（wakeup / tts）后面自有 onTurnEnded 收尾。
+        if ("wakeup-now".equals(why) && sent) {
+            handler().removeCallbacks(YIELD_SILENT_ABORT);
+            handler().postDelayed(YIELD_SILENT_ABORT, YIELD_SILENT_MS);
+        }
         // v1.3.131：同时落 r1client.log —— 钩子在 USC 的 handler 里触发，
         // 那是**唤醒瞬间**，抓 logcat 常常来不及；写文件才查得到。
         Log.i(TAG, "markPaused(" + why + "): 音乐让路，小智说完话由我们接回"
@@ -725,6 +769,7 @@ public final class MusicResume {
     public static void markStopped() {
         pending = false;
         selfPaused = false;   // v1.3.363
+        musicPlaying = false;   // v1.3.387
         cancel();
         cancelDefer();
         Log.i(TAG, "markStopped: 音乐被停止，不恢复");
@@ -739,6 +784,7 @@ public final class MusicResume {
         pending = false;
         fired = false;
         selfPaused = false;   // v1.3.363
+        musicPlaying = true;    // v1.3.387
         cancel();
         cancelDefer();
         Log.i(TAG, "markResumed: 原厂已自行恢复");
@@ -752,6 +798,7 @@ public final class MusicResume {
         userPaused = true;
         pending = false;
         selfPaused = false;   // v1.3.363
+        musicPlaying = false;   // v1.3.387：用户显式暂停（含网页 usr_pause / 实体键）
         cancel();
         cancelDefer();
         Log.i(TAG, "noteUserPause: 用户显式暂停/停止 ⇒ 不自动恢复");
@@ -776,7 +823,11 @@ public final class MusicResume {
         if (!userPaused) {
             return;
         }
-        if (!PlayerBridge.isSoftPlayingFresh()) {
+        // v1.3.388：手动暂停（网页 usr_pause / 实体键 / 语音 pause）是绝对意图 ——
+        //   只有本类亲眼见到明确起播/恢复（noteUserPlay、RESUME）才解除，
+        //   不再拿软状态或 AudioFlinger 去猜「是不是又在播了」。猜错一次，
+        //   手动暂停的音乐就会在对话结束后被自动恢复。
+        if (!musicPlaying) {
             return;
         }
         userPaused = false;
@@ -790,6 +841,7 @@ public final class MusicResume {
         pending = false;
         fired = false;
         selfPaused = false;   // v1.3.363
+        musicPlaying = true;    // v1.3.387
         cancel();
         cancelDefer();
         SessionLog.i("music noteUserPlay (用户要放新内容 ⇒ 清掉暂停标记)");
@@ -800,6 +852,7 @@ public final class MusicResume {
         Handler hh = h;
         if (hh != null) {
             hh.removeCallbacks(RESUME);
+            hh.removeCallbacks(YIELD_SILENT_ABORT);   // v1.3.387
         }
         resumeWaitMs = 0L;   // v1.3.364：撤销恢复时把「等 TTS 播完」的计数一起清掉
     }
@@ -811,6 +864,7 @@ public final class MusicResume {
      * @param why 取证标签（"tts-stop" / "session-end"）
      */
     public static void onTurnEnded(String why) {
+        handler().removeCallbacks(YIELD_SILENT_ABORT);   // v1.3.387：会话收尾，不再需要提前接回
         // v1.3.144：应答音播完也会走到这里（tts-stop），但那是「叮」的收尾、不是
         // 小智说完话 ⇒ 挂起必须**保留**（等服务器真正回答那一帧才让路），
         // 也不能恢复（压根没停过）。否则挂起被撤，后面服务器 TTS 来时只剩软状态

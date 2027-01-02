@@ -3,18 +3,21 @@
 """由 build_v205.sh 生成 release 构建脚本 build_rel_V209.sh（device 侧）。
 
 与 _gen_rel_v208.py 同构，只改五处：
-  1. 头部说明：基线换成 v1.3.386（2027-01-01 测试线末端）；
-  2. 产物名 xiaozhi_Unisound_v205.apk -> XiaoZhi_Unisound_V2.0.9.apk；
-  3. javac 之前注入 VERSION=2.0.9，janus 构建完之后还原源码树；
-  4. ★ 自检里 10 处硬编码 '版本 1.3.386', 'VERSION = "1.3.386"'
-     同步改成 '版本 2.0.9', 'VERSION = "2.0.9"'（注入在静态自检之前，不换会挂）；
-  5. 结尾提示语换成 V2.0.9 的要点。
+  1. 头部说明：基线换成 v1.3.389（2027-01-01 测试线末端）；
+  2. 产物名 xiaozhi_Unisound_v205.apk -> XiaoZhi_Unisound_V2.0.9R2.apk；
+  3. javac 之前注入 VERSION=2.0.9R2，janus 构建完之后还原源码树；
+  4. ★ 自检里 10 处硬编码 '版本 1.3.389', 'VERSION = "1.3.389"'
+     同步改成 '版本 2.0.9R2', 'VERSION = "2.0.9R2"'（注入在静态自检之前，不换会挂）；
+  5. 结尾提示语换成 V2.0.9R2 的要点。
 
-★ 2027-01-01：V2.0.9（基线 v1.3.386），相对 V2.0.8（v1.3.375）新增：
-  唤醒词自定义+空闲断开、m3u8 走 player 代理、队列推送 Parcel UTF-16 字节预算、
-  音乐源删除即时失效、开机音乐源自动重试、长按顶部键开关配网热点、
-  自定义 MAC 上报、独立电台 JSON（导入/导出/清空/手动从媒体库下载）+ 纯手动模型、
-  新装设备自定义音乐库默认关。配套 player pl-2.0.9、服务端 V1.7.76。
+★ 2027-01-02：V2.0.9R2（基线 v1.3.389），相对 V2.0.9（v1.3.386）新增：
+  手动暂停（网页/实体键/语音 pause|stop）永不自动恢复、让路后 5s 无 TTS 提前接回、
+  唤醒/握手无 TTS 看门狗与空闲断开时间一致。配套 player pl-2.0.9R2、服务端 V1.7.82。
+  V2.0.9（基线 v1.3.386，相对 V2.0.8 v1.3.375）原有：唤醒词自定义+空闲断开、
+  m3u8 走 player 代理、队列推送 Parcel UTF-16 字节预算、音乐源删除即时失效、
+  开机音乐源自动重试、长按顶部键开关配网热点、自定义 MAC 上报、
+  独立电台 JSON（导入/导出/清空/手动从媒体库下载）+ 纯手动模型、
+  新装设备自定义音乐库默认关。配套服务端 V1.7.76。
 """
 import io
 
@@ -22,9 +25,9 @@ s = io.open('build_v205.sh', encoding='utf-8').read()
 
 HEAD = """#!/bin/bash
 # =============================================================================
-#  jp2 RELEASE V2.0.9 —— 与测试版(1.3.x)分开的第二条版本序列。
+#  jp2 RELEASE V2.0.9R2 —— 与测试版(1.3.x)分开的第二条版本序列。
 #
-#  基线 = 测试版 v1.3.386，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-01）：
+#  基线 = 测试版 v1.3.389，相对 V2.0.8（v1.3.375）的变化（2026-12-13 ~ 2027-01-02）：
 #
 #   一、唤醒词自定义 + 空闲断开（v1.3.376）
 #    · USC_KWS_ONLY：唤醒词真源 files/wake_word.txt，NativeANTEngine.updateWakeupWord
@@ -52,12 +55,18 @@ HEAD = """#!/bin/bash
 #    · 电台列表=自定义名单（纯手动）：index.json 自带电台不再自动并入顶掉自定义列表
 #    · 新装设备自定义音乐库开关默认关（files/my_music_init 标记区分新装/升级）
 #
+#   六、V2.0.9R2 修订（v1.3.387-389，2027-01-02）
+#    · 387/388：手动暂停（网页 usr_pause / 实体键 / 语音 pause|stop）永不自动恢复；
+#      只有「音乐为小智让路」暂停才接回；让路后 5s 无 TTS 首帧直接接回
+#    · 389：唤醒/握手后的无 TTS 看门狗与空闲断开时间 idleWindowMs() 一致，
+#      不再固定 25s（用户设 idleSec=5 时约 23s 才断开的问题）
+#
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
 #  ★ 版本号策略：
-#      release 序列 2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_Unisound_V2.0.9.apk
+#      release 序列 2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_Unisound_V2.0.9R2.apk
 #      测试序列   1.3.x     <- 日常迭代（build_v205.sh 等），只在开发目录流转
-#    本脚本在 javac 之前把 XzBootstrap.VERSION 临时改成 2.0.9，
+#    本脚本在 javac 之前把 XzBootstrap.VERSION 临时改成 2.0.9R2，
 #    janus 构建完立刻还原 —— 源码树永远回到测试序列，两条线不会串。
 # =============================================================================
 """
@@ -68,14 +77,14 @@ else:
 
 n = s.count('xiaozhi_Unisound_v205')
 assert n >= 4, 'out name count %d' % n
-s = s.replace('xiaozhi_Unisound_v205', 'XiaoZhi_Unisound_V2.0.9')
+s = s.replace('xiaozhi_Unisound_v205', 'XiaoZhi_Unisound_V2.0.9R2')
 print('产物改名处数:', n)
 
 MARK = 'echo "== [1/6] javac =='
 assert MARK in s, 'javac anchor'
 BS = chr(92) + 'n'          # 让内层 python 源码里是 \\n
 INJ = (
-    'echo "== [0.9/6] RELEASE 版本号注入：VERSION -> 2.0.9 =="\n'
+    'echo "== [0.9/6] RELEASE 版本号注入：VERSION -> 2.0.9R2 =="\n'
     '"$PY" - <<\'INJEOF\'\n'
     'import io, os, re\n'
     'p = \'v2src/cn/workbuddy/r1client/XzBootstrap.java\'\n'
@@ -85,17 +94,17 @@ INJ = (
     'else:\n'
     '    io.open(\'_VERSION_dev.bak\', \'w\', encoding=\'utf-8\', newline=' + "'" + BS + "'" + ').write(src)\n'
     's = re.sub(r\'public static final String VERSION = "[^"]*"\',\n'
-    '           \'public static final String VERSION = "2.0.9"\', src)\n'
-    'assert \'VERSION = "2.0.9"\' in s, \'release 版本注入失败\'\n'
+    '           \'public static final String VERSION = "2.0.9R2"\', src)\n'
+    'assert \'VERSION = "2.0.9R2"\' in s, \'release 版本注入失败\'\n'
     'io.open(p, \'w\', encoding=\'utf-8\', newline=' + "'" + BS + "'" + ').write(s)\n'
-    'print(\'  VERSION -> 2.0.9  (release 序列；测试序列 1.3.x 保留在源码树)\')\n'
+    'print(\'  VERSION -> 2.0.9R2  (release 序列；测试序列 1.3.x 保留在源码树)\')\n'
     'INJEOF\n\n'
 )
 s = s.replace(MARK, INJ + MARK, 1)
 
 # ★ release 版本注入发生在静态自检之前：自检里硬编码的测试序列版本串必须同步换掉
-OLD = '\'版本 1.3.386\', \'VERSION = "1.3.386"\''
-NEW = '\'版本 2.0.9\', \'VERSION = "2.0.9"\''
+OLD = '\'版本 1.3.389\', \'VERSION = "1.3.389"\''
+NEW = '\'版本 2.0.9R2\', \'VERSION = "2.0.9R2"\''
 c = s.count(OLD)
 assert c == 10, '自检版本串处数 %d' % c
 s = s.replace(OLD, NEW)
@@ -111,9 +120,10 @@ s = s.rstrip('\n') + (
     'os.remove(\'_VERSION_dev.bak\')\n'
     'print(\'  源码树 VERSION 已还原为测试序列\')\n'
     'RSTEOF\n\n'
-    'echo "RELEASE DONE: XiaoZhi_Unisound_V2.0.9.apk"\n'
-    'echo "  本版新增：唤醒词自定义+空闲断开、m3u8 代理、长按顶部键开关配网热点、"\n'
-    'echo "  自定义 MAC 上报、独立电台 JSON（导入/导出/清空/手动下载）+ 新装音乐库默认关"\n'
+    'echo "RELEASE DONE: XiaoZhi_Unisound_V2.0.9R2.apk"\n'
+    'echo "  R2 新增：手动暂停永不自动恢复、让路 5s 无 TTS 提前接回、唤醒看门狗与空闲断开一致"\n'
+    'echo "  V2.0.9 原有：唤醒词自定义+空闲断开、m3u8 代理、配网热点、自定义 MAC、"\n'
+    'echo "  独立电台 JSON + 新装音乐库默认关"\n'
 )
 
 io.open('build_rel_V209.sh', 'w', encoding='utf-8', newline='\n').write(s)

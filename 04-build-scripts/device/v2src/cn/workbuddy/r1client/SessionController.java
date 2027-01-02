@@ -148,6 +148,8 @@ public final class SessionController implements
      * 的云端超时（"服务器已经超时，客户端两次请求间隔太长"）才放手。我们 20s
      * 抢麦预算没耗尽，15s 看门狗却先把会话杀了（差 1.1s 错过到手的麦）。
      * 不变式：会话寿命 ≥ 抢麦预算 + 余量，否则「麦快到手时会话先死」。
+     * v1.3.389：唤醒/握手后的看门狗已改为 {@link #idleWindowMs()}（与空闲断开时间一致），
+     * 本常量仅留作 {@link #watchdogMs} 初值 —— 用户设 idleSec=5s 时不应再等 25s 才断开。
      */
     private static final long NO_TTS_TIMEOUT_MS = 25000L;
 
@@ -1460,6 +1462,7 @@ public final class SessionController implements
             }
         }
     };
+
 
     public SessionController(Context appContext, AudioCapture mic, OpusCodec opus,
                              TtsPlayer player, KwsEngine kws, XiaoZhiWs ws) {
@@ -2929,11 +2932,17 @@ public final class SessionController implements
 
     // ---------------- 无 TTS 看门狗 ----------------
 
+    /**
+     * v1.3.389：唤醒/握手后的无 TTS 看门狗与「空闲断开时间」一致 —— 统一走
+     * {@link #idleWindowMs()}（files/idle&lt;N&gt; &gt; auto_disconnect 开关 60s &gt; 默认 90s，
+     * 单轮模式 90s），不再固定 25s。用户设 idleSec=5s 时实测唤醒不说话 ~23s 才断开
+     * （25s 看门狗减去握手耗时），与 TTS 后的 5s 空闲断开不一致；现在两条路径同口径。
+     */
     private void armNoTtsWatchdog() {
-        armNoTtsWatchdog(NO_TTS_TIMEOUT_MS);
+        armNoTtsWatchdog(idleWindowMs());
     }
 
-    /** v1.3.15：带时长的看门狗（TTS 后用 listenIdleMs，握手后仍用 25s） */
+    /** v1.3.15：带时长的看门狗（各路径统一由 idleWindowMs 给出；日志 watchdogMs 记录实际值） */
     private void armNoTtsWatchdog(long timeoutMs) {
         watchdogMs = timeoutMs;
         main.removeCallbacks(noTtsWatchdog);

@@ -1,6 +1,6 @@
 #!/bin/bash
 # =============================================================================
-#  jp2-player RELEASE V2.0.9 —— 与测试版(pl-1.6.x)分开的第二条版本序列。
+#  jp2-player RELEASE V2.0.9R2 —— 与测试版(pl-1.6.x)分开的第二条版本序列。
 #
 #  基线 = 测试版 pl-1.6.220，相对 V2.0.8（pl-1.6.171）的变化（2026-12-13 ~ 2027-01-01）：
 #    · Web 皮肤系统（pl-1.6.172~206）：日/夜切换 + 宽屏玻璃布局（≥901px 自动，⤢/⤡ 手动）
@@ -15,9 +15,9 @@
 #  仅在用户明确要求出 release 时才执行本脚本。
 #
 #  ★ 版本号策略：
-#      release 序列 pl-2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_EchoService_V2.0.9.apk
+#      release 序列 pl-2.0.x   <- 只有本脚本产出，产物名 XiaoZhi_EchoService_V2.0.9R2.apk
 #      测试序列   pl-1.6.x     <- 日常迭代（build_pv81.sh 等），只在开发目录流转
-#    本脚本在 javac 之前把 Boot.VER 临时改成 pl-2.0.9，
+#    本脚本在 javac 之前把 Boot.VER 临时改成 pl-2.0.9R2，
 #    d8 构建完立刻还原 —— 源码树永远回到测试序列，两条线不会串。
 # =============================================================================
 # 2026-10-29：★★★ 本机环境拦截「覆盖已存在的文件」（新建文件不受影响，违者进程直接被 SIGTERM）
@@ -616,7 +616,7 @@ echo "环境自检通过：JDK=$(basename "$JDK" 2>/dev/null || echo PATH)  PY=$
 # ======================================================================================
 
 V=pv209
-OUT="XiaoZhi_EchoService_V2.0.9.apk"
+OUT="XiaoZhi_EchoService_V2.0.9R2.apk"
 
 chk() {   # chk <文件> <说明> <特征串>
   if grep -qF -- "$3" "$1"; then echo "  OK   $2"; else echo "  FAIL $2（没找到：$3）"; FAIL=1; fi
@@ -642,7 +642,7 @@ echo "=========== [0/8] 生成 Ui.java（页面 -> Java 常量） ==========="
 "$PY" _gen_assets.py || exit 1
 "$PY" ui/gen_java.py || exit 1
 
-echo "=========== [0.5/8] RELEASE 版本号注入：VER -> pl-2.0.9 ==========="
+echo "=========== [0.5/8] RELEASE 版本号注入：VER -> pl-2.0.9R2 ==========="
 "$PY" - <<'INJEOF'
 import io, os, re
 p = 'plsrc/cn/workbuddy/r1web/Boot.java'
@@ -652,10 +652,10 @@ if os.path.exists('_VER_dev.bak'):
 else:
     io.open('_VER_dev.bak', 'w', encoding='utf-8', newline='\n').write(src)
 s = re.sub(r'public static final String VER = "[^"]*"',
-           'public static final String VER = "pl-2.0.9"', src)
-assert 'VER = "pl-2.0.9"' in s, 'release 版本注入失败'
+           'public static final String VER = "pl-2.0.9R2"', src)
+assert 'VER = "pl-2.0.9R2"' in s, 'release 版本注入失败'
 io.open(p, 'w', encoding='utf-8', newline='\n').write(s)
-print("  VER -> pl-2.0.9  (release 序列；测试序列 pl-1.6.x 保留在源码树)")
+print("  VER -> pl-2.0.9R2  (release 序列；测试序列 pl-1.6.x 保留在源码树)")
 INJEOF
 
 echo "=========== [1/8] 静态自检 ==========="
@@ -1758,7 +1758,7 @@ chkNo  "ui/player.html"  '不再重复列一遍链接' 'id="srcList"'
 chkUI      '曲库结果不显序号'    '曲库结果不显示序号'
 chk  "ui/player.html"   '序号列留空'        '<div class="n"></div>'
 chkNo "ui/player.html"  '曲库结果不再写序号' 'it.index || (i + 1)'
-chk "plsrc/cn/workbuddy/r1web/Boot.java" '版本 pl-2.0.9' 'VER = "pl-2.0.9"'
+chk "plsrc/cn/workbuddy/r1web/Boot.java" '版本 pl-2.0.9R2' 'VER = "pl-2.0.9R2"'
 # ---- pl-1.6.171：长按歌词手动匹配（列全部候选 / 搜索 / 指定 / 恢复自动）----
 chkUI      '弹层标题'          '手动匹配歌词'
 chkUI      '弹层入口'          'function lpLrcOpen()'
@@ -1784,7 +1784,7 @@ chk  "ui/player.html" '时长范围'     'min="1" max="60"'
 chk  "ui/player.html" '回显唤醒词'   'a.wakeWord || ""'
 chk  "ui/player.html" '回显空闲秒数' 'a.idleSec ? String(a.idleSec) : ""'
 # ---- pl-1.6.175：m3u8 清单改写代理 ----
-chk  "plsrc/cn/workbuddy/r1web/Boot.java" "版本 pl-2.0.9" 'VER = "pl-2.0.9"'
+chk  "plsrc/cn/workbuddy/r1web/Boot.java" "版本 pl-2.0.9R2" 'VER = "pl-2.0.9R2"'
 # ---- pl-1.6.207：设置页「WiFi 配网」 ----
 chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "WiFi 状态出口"       'public static JSONObject state()'
 chk  "plsrc/cn/workbuddy/r1web/Wifi.java"    "WiFi 失败自动回滚"   'rollback -> '
@@ -2186,6 +2186,6 @@ os.remove('_VER_dev.bak')
 print("  源码树 VER 已还原为测试序列")
 RSTEOF
 
-echo "RELEASE DONE: XiaoZhi_EchoService_V2.0.9.apk"
+echo "RELEASE DONE: XiaoZhi_EchoService_V2.0.9R2.apk"
 echo "  本版新增：Web 皮肤系统（日夜/宽屏/配色/弹层/滚动条）、WiFi 配网+长按热点、"
 echo "  自定义上报 MAC、版本秒出、电台卡片（导入导出/清空/从媒体库下载）"

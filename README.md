@@ -1,4 +1,4 @@
-# Phicomm R1 专用小智 —— V2.0.9 发布说明
+# Phicomm R1 专用小智 —— V2.0.9R2 发布说明
 
 [![license: PolyForm Noncommercial 1.0.0](https://img.shields.io/badge/license-PolyForm%20Noncommercial%201.0.0-2f6f4e)](LICENSE)
 [![usage: personal / noncommercial](https://img.shields.io/badge/usage-personal%20%2F%20noncommercial-555)](NOTICE.md)
@@ -10,7 +10,7 @@
 本仓库是**源码与构建输入**，不是装机压缩包：
 
 - 构建源码：`04-build-scripts/`（device = 寄生原厂 Pandora，player = 寄生原厂 EchoService）
-- 构建好的安装包：本地构建后放在 `apps/`（`XiaoZhi_Unisound_V2.0.9.apk` / `XiaoZhi_EchoService_V2.0.9.apk`），
+- 构建好的安装包：本地构建后放在 `apps/`（`XiaoZhi_Unisound_V2.0.9R2.apk` / `XiaoZhi_EchoService_V2.0.9R2.apk`），
   该目录**不进仓库**（二进制太大），发布时作为 Release 附件上传；校验值见 `apps/md5.txt`
 - 原厂包与逆向资料：`03-stock-rom/`、`02-reverse-smali/`、`05-reverse-docs/`
 - 配套服务端（NAS 媒体库 / 落雪）**不在本仓库**：https://github.com/shj4588/MyXiaoZhi_MediaServer
@@ -19,11 +19,27 @@
 
 | 包 | 产物名 | 包内版本号 | 基线（测试序列） |
 |---|---|---|---|
-| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.9.apk` | `XzBootstrap.VERSION = 2.0.9` | `v1.3.386` |
-| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.9.apk` | `Boot.VER = pl-2.0.9` | `pl-1.6.220` |
+| device（小智本体，寄生在原厂 Pandora） | `XiaoZhi_Unisound_V2.0.9R2.apk` | `XzBootstrap.VERSION = 2.0.9R2` | `v1.3.389` |
+| player（Web 控制台，寄生在原厂 EchoService） | `XiaoZhi_EchoService_V2.0.9R2.apk` | `Boot.VER = pl-2.0.9R2` | `pl-1.6.220` |
 | so 宿主（Opus 编解码 so，无 root 只能由系统安装器解出） | `XiaoZhi_SoHost_V2.0.1.apk` | 沿用 V2.0.1 | — |
 
 > 升级时**按 md5 判断**，不要只看版本号字符串。
+
+---
+
+## ★ V2.0.9R2 相对 V2.0.9 更新了什么（2027-01-02）
+
+V2.0.9R2 直接在 V2.0.9 分支与 V2.0.9_Release 上修订：device 基线 `v1.3.386` 升到 `v1.3.389`，
+player 仍 `pl-1.6.220`（包内版本号随本次 Release 升 `2.0.9R2` / `pl-2.0.9R2`），
+配套服务端 `MyXiaoZhi_MediaServer V1.7.82`：
+
+- **手动暂停永不自动恢复**：网页 `usr_pause` / 实体顶键 / 语音 `pause|stop` 全部汇入 `noteUserPause()`，
+  对话结束不再把暂停的音乐接回来；只有「音乐为小智让路」暂停才恢复（`MusicResume` 自维护在播态）
+- **让路 5 秒提前接回**：唤醒即停后 5 秒内小智没开口（误唤醒/无人说话）直接接回音乐，
+  不等会话空闲断开（此前沿用 26 秒等待）；真开口即撤销提前接回定时器
+- **唤醒看门狗与空闲断开一致**：唤醒/握手后的无 TTS 看门狗改按 `idleWindowMs()`
+  （`files/idle<N>` > `auto_disconnect` 60s > 默认 90s；单轮模式恒 90s），不再固定 25s
+- **8100 落雪状态重启自更新**：服务端 V1.7.82 开机 12s 自检 + `/api/lx` 补测 + 顶栏 60s 轮询
 
 ---
 
@@ -114,8 +130,8 @@ WiFi 配网与长按顶部键开配网热点、自定义上报 MAC、电台独�
 ## 构建
 
 ```bash
-cd 04-build-scripts/device   && bash build_rel_V209.sh    # → XiaoZhi_Unisound_V2.0.9.apk
-cd 04-build-scripts/player   && bash build_rel_V209.sh    # → XiaoZhi_EchoService_V2.0.9.apk
+cd 04-build-scripts/device   && bash build_rel_V209.sh    # → XiaoZhi_Unisound_V2.0.9R2.apk
+cd 04-build-scripts/player   && bash build_rel_V209.sh    # → XiaoZhi_EchoService_V2.0.9R2.apk
 ```
 
 发布脚本是**生成**出来的（`_gen_rel_v209.py` 读日常脚本改名、并在 javac 前临时把版本串
@@ -131,8 +147,8 @@ cd 04-build-scripts/player   && bash build_rel_V209.sh    # → XiaoZhi_EchoServ
 
 1. 音箱固件必须是 **3448**，与电脑同一网络、已开 adb 网络调试。
 2. 装两个包（覆盖安装，收藏、闹钟、「我的节目」与设置都保留）：
-   `XiaoZhi_Unisound_V2.0.9.apk` → `com.phicomm.speaker.device`；
-   `XiaoZhi_EchoService_V2.0.9.apk` → `com.phicomm.speaker.player`；
+   `XiaoZhi_Unisound_V2.0.9R2.apk` → `com.phicomm.speaker.device`；
+   `XiaoZhi_EchoService_V2.0.9R2.apk` → `com.phicomm.speaker.player`；
    首次装还需 `XiaoZhi_SoHost_V2.0.1.apk`（Opus so 只能由系统安装器解出）。
 3. 浏览器打开 `http://<音箱IP>:8080/` → 顶部「激活」卡片取 6 位激活码 → 到小智服务端绑定。
 
